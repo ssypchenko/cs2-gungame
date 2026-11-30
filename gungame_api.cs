@@ -104,6 +104,8 @@ namespace GunGame.API
         {
             return _gunGame.IsPlayerOnKnifeLevel(slot);
         }
+        public bool IsPlayerOnGrenadeLevel(int slot) => _gunGame.IsPlayerOnGrenadeLevel(slot);
+
         public int GetMaxCurrentLevel()
         {
             var player = _gunGame.playerManager.FindLeader();
