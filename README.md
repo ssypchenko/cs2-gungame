@@ -23,6 +23,7 @@
     <li><code>gg_disable</code> - Turn off gungame and restart the game.</li>
     <li><code>gg_reset</code> - Reset all gungame stats.</li>
     <li><code>gg_config &lt;foldername&gt;</code> - Request to start gungame with settings in a different folder.</li>
+    <li><code>gg_spawn_immunity_mode &lt;0-3&gt;</code> - Override spawn protection for the current map from the server console. The next map uses gungame.json again.</li>
     <li><code>gg_respawn &lt;value&gt;</code> - Switch between behaviour if the players respawns are managed by plugin or server. 0 - disabled, 1 - T only, 2 - CT only, 3 - Both teams, 4 - Deathmatch spawns.</li>
     <li><code>!top</code> - Show the top winners on the server.</li>
     <li><code>!rank</code> - Show your current place in stats.</li>

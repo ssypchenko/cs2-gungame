@@ -16,7 +16,7 @@ namespace GunGame
 
         private void PublishMotdUrl()
         {
-            string motdFileName = ConVar.Find("motdfile")?.StringValue ?? "motd.txt";
+            string motdFileName = ConVar<string>.Find("motdfile")?.Value ?? "motd.txt";
             string motdPath = Path.Combine(Server.GameDirectory, "csgo", motdFileName);
 
             if (!File.Exists(motdPath))
@@ -84,7 +84,7 @@ namespace GunGame
             }
 
             Logger.LogInformation("[GunGame] Server Website URL published from {MotdPath}.",
-                Path.Combine(Server.GameDirectory, "csgo", ConVar.Find("motdfile")?.StringValue ?? "motd.txt"));
+                Path.Combine(Server.GameDirectory, "csgo", ConVar<string>.Find("motdfile")?.Value ?? "motd.txt"));
         }
     }
 }

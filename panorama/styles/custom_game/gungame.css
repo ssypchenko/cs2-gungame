@@ -1,0 +1,402 @@
+/* GunGame HUD. Palette and readable states are shared by both plugins. */
+.gg-screen,
+.gg-layout {
+    width: 100%;
+    height: 100%;
+}
+
+.gg-screen {
+    overflow: noclip;
+    z-index: 10;
+}
+
+.gg-layout Label {
+    color: #F5F1E8;
+    font-size: 20px;
+}
+
+.gg-layout .gg-secondary {
+    color: #BCC3CA;
+}
+
+.gg-surface {
+    background-color: #14171C;
+    border: 1px solid #40464F;
+    border-radius: 4px;
+}
+
+.gg-appear {
+    opacity: 0;
+}
+
+.gg-appear.gg-show {
+    opacity: 1;
+    animation-name: gg-appear;
+    animation-duration: 0.16s;
+    animation-timing-function: ease-out;
+    animation-iteration-count: 1;
+}
+
+@keyframes 'gg-appear' {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+}
+
+/* Upper zone: the warm-up and the leader announcement share this position. */
+.gg-upper {
+    width: 100%;
+    horizontal-align: center;
+    vertical-align: top;
+    margin-top: 108px;
+}
+
+.gg-warmup,
+.gg-leader {
+    horizontal-align: center;
+    flow-children: right;
+    padding: 8px 18px;
+}
+
+.gg-warmup {
+    border-bottom: 2px solid #FFC66D;
+}
+
+.gg-warmup Label {
+    vertical-align: center;
+    white-space: nowrap;
+}
+
+.gg-layout .gg-warmup-time {
+    margin-left: 14px;
+    color: #FFC66D;
+    font-size: 32px;
+    font-weight: bold;
+}
+
+.gg-leader {
+    max-width: 62%;
+}
+
+.gg-layout .gg-leader-text {
+    font-size: 22px;
+    font-weight: bold;
+    white-space: normal;
+    text-align: center;
+}
+
+/* Match events sit below the game's own kill feed. */
+.gg-feed {
+    width: 400px;
+    max-width: 31%;
+    horizontal-align: right;
+    vertical-align: top;
+    margin: 246px 36px 0px 0px;
+    flow-children: down;
+}
+
+.gg-feed-row {
+    width: 100%;
+    flow-children: down;
+    margin-bottom: 5px;
+    padding: 8px 12px;
+}
+
+.gg-layout .gg-feed-text {
+    width: 100%;
+    font-size: 18px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Personal progress and the single notice position above it. */
+.gg-lower {
+    width: 520px;
+    max-width: 56%;
+    horizontal-align: center;
+    vertical-align: bottom;
+    margin-bottom: 138px;
+    flow-children: down;
+}
+
+.gg-notice {
+    width: 100%;
+    flow-children: down;
+}
+
+.gg-notice {
+    margin-bottom: 8px;
+    padding: 10px 16px;
+}
+
+#gg_warning {
+    border-top: 2px solid #FF9B85;
+}
+
+.gg-layout #gg_warning .gg-notice-text {
+    color: #FF9B85;
+}
+
+#gg_warning.gg-info {
+    border-top-color: #BCC3CA;
+}
+
+.gg-layout #gg_warning.gg-info .gg-notice-text {
+    color: #F5F1E8;
+}
+
+.gg-notice-text,
+.gg-notice-detail {
+    width: 100%;
+    white-space: normal;
+}
+
+.gg-layout .gg-notice-detail {
+    margin-top: 3px;
+    font-size: 18px;
+}
+
+.gg-progress {
+    width: 212px;
+    margin-left: 72%;
+    margin-bottom: 16px;
+    vertical-align: bottom;
+    flow-children: down;
+}
+
+.gg-progress Label {
+    font-family: Stratum2, 'Arial Unicode MS';
+    font-weight: bold;
+    color: white;
+    text-shadow: 0px 1px 3px 2 #101820cc;
+    white-space: nowrap;
+}
+
+.gg-progress-main, .gg-level-line, .gg-lead-line {
+    flow-children: right;
+}
+
+.gg-frag-shield {
+    width: 48px;
+    height: 52px;
+    margin-right: 6px;
+    vertical-align: center;
+    background-image: url("s2r://panorama/images/hud/armor.vsvg");
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    wash-color: #a8eaff;
+}
+
+.gg-layout .gg-frag-value {
+    color: #a8eaff;
+    width: 100%;
+    padding: 0px 5px;
+    horizontal-align: center;
+    vertical-align: center;
+    text-align: center;
+    text-overflow: shrink;
+    font-size: 18px;
+}
+
+.gg-level-column {
+    width: 150px;
+    flow-children: down;
+}
+
+.gg-level-line {
+    margin-left: 8px;
+}
+
+.gg-layout .gg-level-value {
+    font-size: 42px;
+}
+
+.gg-layout .gg-level-total {
+    vertical-align: bottom;
+    margin-bottom: 5px;
+    font-size: 26px;
+}
+
+.gg-progress-track {
+    width: 100%;
+    height: 8px;
+    background-color: #b5c9db66;
+    overflow: clip;
+}
+
+.gg-progress-fill {
+    width: 100%;
+    height: 100%;
+    background-color: #a8eaff;
+    clip: rect( 0%, 0%, 100%, 0% );
+    transition-property: clip;
+    transition-duration: 0.16s;
+    transition-timing-function: ease-out;
+}
+
+#gg_progress_fill.gg-step-0 { clip: rect( 0%, 0%, 100%, 0% ); }
+#gg_progress_fill.gg-step-1 { clip: rect( 0%, 5%, 100%, 0% ); }
+#gg_progress_fill.gg-step-2 { clip: rect( 0%, 10%, 100%, 0% ); }
+#gg_progress_fill.gg-step-3 { clip: rect( 0%, 15%, 100%, 0% ); }
+#gg_progress_fill.gg-step-4 { clip: rect( 0%, 20%, 100%, 0% ); }
+#gg_progress_fill.gg-step-5 { clip: rect( 0%, 25%, 100%, 0% ); }
+#gg_progress_fill.gg-step-6 { clip: rect( 0%, 30%, 100%, 0% ); }
+#gg_progress_fill.gg-step-7 { clip: rect( 0%, 35%, 100%, 0% ); }
+#gg_progress_fill.gg-step-8 { clip: rect( 0%, 40%, 100%, 0% ); }
+#gg_progress_fill.gg-step-9 { clip: rect( 0%, 45%, 100%, 0% ); }
+#gg_progress_fill.gg-step-10 { clip: rect( 0%, 50%, 100%, 0% ); }
+#gg_progress_fill.gg-step-11 { clip: rect( 0%, 55%, 100%, 0% ); }
+#gg_progress_fill.gg-step-12 { clip: rect( 0%, 60%, 100%, 0% ); }
+#gg_progress_fill.gg-step-13 { clip: rect( 0%, 65%, 100%, 0% ); }
+#gg_progress_fill.gg-step-14 { clip: rect( 0%, 70%, 100%, 0% ); }
+#gg_progress_fill.gg-step-15 { clip: rect( 0%, 75%, 100%, 0% ); }
+#gg_progress_fill.gg-step-16 { clip: rect( 0%, 80%, 100%, 0% ); }
+#gg_progress_fill.gg-step-17 { clip: rect( 0%, 85%, 100%, 0% ); }
+#gg_progress_fill.gg-step-18 { clip: rect( 0%, 90%, 100%, 0% ); }
+#gg_progress_fill.gg-step-19 { clip: rect( 0%, 95%, 100%, 0% ); }
+#gg_progress_fill.gg-step-20 { clip: rect( 0%, 100%, 100%, 0% ); }
+
+.gg-lead-line {
+    width: 100%;
+    height: 22px;
+    margin-top: 3px;
+}
+
+.gg-layout .gg-lead-line Label {
+    font-size: 16px;
+    margin-right: 4px;
+}
+
+.gg-lead-name {
+    max-width: 116px;
+    text-overflow: ellipsis;
+}
+
+.gg-layout .gg-progress-task {
+    width: 100%;
+    margin-bottom: 4px;
+    font-size: 16px;
+    white-space: normal;
+}
+
+/* Twenty positions in two read-only columns. */
+.gg-top {
+    width: 684px;
+    max-width: 48%;
+    horizontal-align: left;
+    vertical-align: center;
+    margin-left: 36px;
+    flow-children: down;
+    padding: 12px 16px 14px 16px;
+}
+
+.gg-layout .gg-top-title {
+    width: 100%;
+    padding-bottom: 8px;
+    border-bottom: 2px solid #FFC66D;
+    font-size: 24px;
+    font-weight: bold;
+}
+
+.gg-top-columns,
+.gg-top-row {
+    width: 100%;
+    flow-children: right;
+}
+
+.gg-top-column {
+    width: fill-parent-flow( 1.0 );
+    flow-children: down;
+}
+
+#gg_top_column_1 {
+    margin-left: 16px;
+}
+
+.gg-top-row {
+    padding: 3px 0px;
+    border-bottom: 1px solid #40464F;
+}
+
+.gg-layout .gg-top-row Label {
+    font-size: 18px;
+}
+
+.gg-top-column-head {
+    margin-top: 4px;
+}
+
+.gg-layout .gg-top-place {
+    width: 32px;
+    margin-right: 6px;
+    color: #FFC66D;
+    text-align: right;
+}
+
+.gg-top-player {
+    width: fill-parent-flow( 1.0 );
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.gg-top-wins {
+    width: 64px;
+    margin-left: 8px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.gg-top-status {
+    width: 100%;
+    padding: 12px 2px 0px 2px;
+    white-space: normal;
+}
+
+/* Leave the upper HUD available for the map vote. */
+.gg-result {
+    width: 100%;
+    height: 100%;
+}
+
+.gg-result-body {
+    width: 560px;
+    max-width: 70%;
+    horizontal-align: center;
+    vertical-align: center;
+    transform: translateY(80px);
+    flow-children: down;
+    padding: 20px 28px 22px 28px;
+}
+
+.gg-result-label,
+.gg-result-winner,
+.gg-result-target {
+    width: 100%;
+    text-align: center;
+    white-space: normal;
+}
+
+.gg-layout .gg-result-winner {
+    margin-top: 8px;
+    color: #FFC66D;
+    font-size: 56px;
+    font-weight: bold;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.gg-result-rule {
+    width: 100%;
+    height: 3px;
+    margin: 16px 0px 6px 0px;
+    background-color: #FFC66D;
+}
+
+.gg-result-target {
+    margin-top: 8px;
+}
+
+/* Keep these rules after the panel styles so absent content takes no space. */
+.gg-hidden,
+.gg-empty {
+    visibility: collapse;
+}

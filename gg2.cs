@@ -182,6 +182,7 @@ namespace GunGame
                         Logger.LogError("[GunGame] *************  Config update required due to missing or obsolete keys.");
                     }
                     Config = cnfg;
+                    ValidateSpawnProtectionConfig();
                     GGVariables.Instance.MapStatus = (Objectives)Config.RemoveObjectives;
                     GGVariables.Instance.WeaponsSkipFastSwitch = Config.FastSwitchSkipWeapons.Split(',')
                         .Select(weapon => $"weapon_{weapon.Trim()}").ToList();
@@ -328,6 +329,7 @@ namespace GunGame
                     if (WeaponLoaded)
                     {
                         GGVariables.Instance.IsActive = true;
+                        EnableSpawnProtection();
                         if (hotReload)
                         {
                             Logger.LogInformation("[GUNGAME] Hot Reload");
@@ -368,6 +370,8 @@ namespace GunGame
         }
         public override void Unload(bool hotReload)
         {
+            ResetPanorama();
+            DisableSpawnProtection();
             StopGlobalTimers();
             foreach (var player in playerManager.GetPlayers())
             {
@@ -380,6 +384,7 @@ namespace GunGame
             DeregisterEventHandler<EventPlayerHurt>(EventPlayerHurtHandler);
             DeregisterEventHandler<EventPlayerTeam>(EventPlayerTeamHandler);
             DeregisterEventHandler<EventPlayerSpawn>(EventPlayerSpawnHandler);
+            DeregisterEventHandler<EventSwitchTeam>(UpdateProtectionTime);
             DeregisterEventHandler<EventRoundStart>(EventRoundStartHandler);
             DeregisterEventHandler<EventRoundEnd>(EventRoundEndHandler);
             DeregisterEventHandler<EventHegrenadeDetonate>(EventHegrenadeDetonateHandler);
@@ -400,6 +405,8 @@ namespace GunGame
         }
         private void RestartGame(bool reloadConfig = true)
         {
+            ResetPanorama();
+            DisableSpawnProtection();
             GGVariables.Instance.IsActive = false;
             if (reloadConfig && !LoadConfig())
             {
@@ -427,6 +434,7 @@ namespace GunGame
             }
 
             GGVariables.Instance.IsActive = true;
+            EnableSpawnProtection();
             GGVariables.Instance.RestartGame = true;
             GG_Startup();
             FindMapObjective();
@@ -443,7 +451,8 @@ namespace GunGame
 
             GGVariables.Instance.Tcount = CountPlayersForTeam(CsTeam.Terrorist);
             GGVariables.Instance.CTcount = CountPlayersForTeam(CsTeam.CounterTerrorist);
-            ConVar.Find("mp_restartgame")?.SetValue(1);
+            var mp_restartgame = ConVar<int>.Find("mp_restartgame");
+            if (mp_restartgame != null) mp_restartgame.Value = 1;
             StopTimer(ref warmupTimer);
             warmupInitialized = false;
             GGVariables.Instance.WarmupFinished = !Config.WarmupEnabled;
@@ -746,6 +755,7 @@ namespace GunGame
             RegisterEventHandler<EventPlayerHurt>(EventPlayerHurtHandler);
             RegisterEventHandler<EventPlayerTeam>(EventPlayerTeamHandler);
             RegisterEventHandler<EventPlayerSpawn>(EventPlayerSpawnHandler);
+            RegisterEventHandler<EventSwitchTeam>(UpdateProtectionTime);
             RegisterEventHandler<EventRoundStart>(EventRoundStartHandler);
             RegisterEventHandler<EventRoundEnd>(EventRoundEndHandler);
             RegisterEventHandler<EventHegrenadeDetonate>(EventHegrenadeDetonateHandler);
@@ -976,6 +986,7 @@ namespace GunGame
         }
         private void ClearMapState()
         {
+            ResetPanorama();
             PlayerLevelsBeforeDisconnect.Clear();
             PlayerHandicapTimes.Clear();
             SkipSpawn.Clear();
@@ -1010,6 +1021,8 @@ namespace GunGame
         }
         private void OnMapStart(string name)
         {
+            mapProtectionMode = null;
+            protectionTimeIndex = 3;
             mapGeneration++;
             StopGlobalTimers();
             playerManager.Clear();
@@ -1034,6 +1047,7 @@ namespace GunGame
                 });
                 emergencyTimer = null;
             }
+            DisableSpawnProtection();
             GGVariables.Instance.IsActive = false;
             if (onlineManager != null && onlineManager.OnlineReportEnable)
             {
@@ -1049,6 +1063,7 @@ namespace GunGame
                     if (WeaponLoaded)
                     {
                         GGVariables.Instance.IsActive = true;
+                        EnableSpawnProtection();
                         GG_Startup();
                         FindMapObjective();
                         /*                    if ( !IsObjectiveHooked )
@@ -1088,6 +1103,7 @@ namespace GunGame
         }
         private void OnMapEnd()
         {
+            DisableSpawnProtection();
             GGVariables.Instance.IsActive = false;
             StopGlobalTimers();
             playerManager.Clear();
@@ -1166,6 +1182,9 @@ namespace GunGame
         }
         private void OnClientDisconnect(int slot)
         {
+            panoramaTopRequests.Remove(slot);
+            ClearPanoramaPlayer(slot, Utilities.GetPlayerFromSlot(slot));
+            EndSpawnProtection(slot);
             var player = playerManager.FindBySlot(slot, "OnClientDisconnect");
             if (player == null)
             {
@@ -1226,7 +1245,7 @@ namespace GunGame
             GGVariables.Instance.FirstRound = !Config.WarmupEnabled;
             GGVariables.Instance.WarmupFinished = !Config.WarmupEnabled;
 
-            GGVariables.Instance.Mp_friendlyfire = ConVar.Find("mp_friendlyfire");
+            GGVariables.Instance.Mp_friendlyfire = ConVar<bool>.Find("mp_friendlyfire");
         }
         public void StartWarmupRound()
         {
@@ -1268,11 +1287,13 @@ namespace GunGame
                         var player = playerManager.FindBySlot(playerController.Slot, "EndOfWarmup");
                         if (player != null)
                         {
-                            playerController.PrintToCenter(player.Translate("warmup.left", seconds));
+                            if (!TryPanoramaWarmup(playerController, player, seconds))
+                                playerController.PrintToCenter(player.Translate("warmup.left", seconds));
                         }
                         else
                         {
-                            playerController.PrintToCenter(Localizer["warmup.left", seconds]);
+                            if (!TryPanoramaWarmup(playerController, null, seconds))
+                                playerController.PrintToCenter(Localizer["warmup.left", seconds]);
                         }
 
                         if ((Config.WarmupTimeLength - WarmupCounter) == 4)
@@ -1284,12 +1305,12 @@ namespace GunGame
                 }
                 return;
             }
-            var mp_restartgame = ConVar.Find("mp_restartgame");
+            var mp_restartgame = ConVar<int>.Find("mp_restartgame");
             GGVariables.Instance.FirstRound = true; // to do necessary staff on the first round after warmup
 
             if (mp_restartgame != null)
             {
-                mp_restartgame.SetValue((int)1);
+                mp_restartgame.Value = 1;
                 if (warmupTimer != null)
                 {
                     warmupTimer.Kill();
@@ -1297,6 +1318,11 @@ namespace GunGame
                 }
                 warmupInitialized = false;
                 GGVariables.Instance.WarmupFinished = true;
+                if (Config.UsePanoramaNotifications)
+                {
+                    foreach (var recipient in GetValidPlayers())
+                        HidePanoramaPanel(recipient, "gg_warmup");
+                }
                 /*                AddTimer(1.0f, () => {
                                     var playerEntities = GetValidPlayersWithBots();
                                     if (playerEntities != null && playerEntities.Count > 0)
@@ -1384,6 +1410,7 @@ namespace GunGame
             client.TeamNum = playerController.TeamNum;
             SkipSpawn.Remove(client.Slot);
             client.CancelRespawnTimers();
+            StartSpawnProtection(playerController, client);
             if (Config.AfkManagement)
             {
                 int clientSlot = client.Slot;
@@ -1492,7 +1519,10 @@ namespace GunGame
             int killsPerLevel = GetCustomKillPerLevel(Level);
             if (!playerController.IsBot)
             {
-                if (!Config.ShowSpawnMsgInHintBox)
+                if (Config.TryPanoramaSpawnMessage && TryPanoramaProgress(playerController, client))
+                    return HookResult.Continue;
+
+                if (Config.SpawnMessageInCentre)
                 {
                     playerController.PrintToCenter(client.Translate("your.level", Level, GGVariables.Instance.WeaponOrderCount));
                     if (Config.ShowLeaderInHintBox && GGVariables.Instance.CurrentLeader.Slot > -1)
@@ -1561,6 +1591,7 @@ namespace GunGame
             {
                 ForgiveShots(VictimController.Slot);
             }
+            EndSpawnProtection(Victim.Slot);
             StopTripleEffects(Victim);
             //            UpdatePlayerScoreDelayed(Victim);
             //            UpdatePlayerScoreDelayed(Killer);
@@ -1592,7 +1623,8 @@ namespace GunGame
                         {
                             if (IsValidHuman(KillerController))
                             {
-                                KillerController.PrintToCenter(Killer.Translate("kill.afk"));
+                                if (!TryPanoramaNotice(KillerController, Killer.Translate("panorama.afk")))
+                                    KillerController.PrintToCenter(Killer.Translate("kill.afk"));
                             }
                             if (Config.AfkAction > 0 && ++Victim.AfkCount >= Config.AfkDeaths)
                             {
@@ -1750,14 +1782,14 @@ namespace GunGame
                             if (HumansPlay() != 1)                  // but only if no other humsns
                             {
                                 stop_further_processing = true;
-                                if (!KillerController.IsBot)
+                                if (!KillerController.IsBot && !TryPanoramaNotice(KillerController, Killer.Translate("panorama.bot.knife.humans")))
                                     KillerController.PrintToCenter(Killer.Translate("cantknife.leveluponbotwithhumans"));
                             }
                         }
                         else
                         {
                             stop_further_processing = true;
-                            if (!KillerController.IsBot)
+                            if (!KillerController.IsBot && !TryPanoramaNotice(KillerController, Killer.Translate("panorama.bot.knife")))
                                 KillerController.PrintToCenter(Killer.Translate("cantknife.leveluponbot"));
                         }
                     }
@@ -1771,14 +1803,14 @@ namespace GunGame
                             if (HumansPlay() != 1)                  // but only if no other humsns
                             {
                                 stop_further_processing = true;
-                                if (!KillerController.IsBot)
+                                if (!KillerController.IsBot && !TryPanoramaNotice(KillerController, Killer.Translate("panorama.bot.he.humans")))
                                     KillerController.PrintToCenter(Killer.Translate("canthe.leveluponbotwithhumans"));
                             }
                         }
                         else
                         {
                             stop_further_processing = true;
-                            if (!KillerController.IsBot)
+                            if (!KillerController.IsBot && !TryPanoramaNotice(KillerController, Killer.Translate("panorama.bot.he")))
                                 KillerController.PrintToCenter(Killer.Translate("canthe.leveluponbot"));
                         }
                     }
@@ -1887,12 +1919,16 @@ namespace GunGame
                 int VictimLevel = (int)Victim.Level;
                 if (VictimLevel < Config.KnifeProMinLevel)
                 {
-                    if (!KillerController.IsBot) KillerController.PrintToCenter(Killer.Translate("level.low", Victim.PlayerName, Config.KnifeProMinLevel));
+                    if (!KillerController.IsBot &&
+                        !TryPanoramaNotice(KillerController, Killer.Translate("panorama.steal.min", Config.KnifeProMinLevel)))
+                        KillerController.PrintToCenter(Killer.Translate("level.low", Victim.PlayerName, Config.KnifeProMinLevel));
                     follow = false;
                 }
                 if (follow && (Config.KnifeProMaxDiff > 0) && (Config.KnifeProMaxDiff < (VictimLevel - level)))
                 {
-                    if (!KillerController.IsBot) KillerController.PrintToCenter(Killer.Translate("level.difference", Victim.PlayerName, Config.KnifeProMaxDiff));
+                    if (!KillerController.IsBot && !TryPanoramaNotice(KillerController, Killer.Translate("panorama.steal.gap",
+                        Config.KnifeProMaxDiff, PanoramaLevelWord(Killer, Config.KnifeProMaxDiff))))
+                        KillerController.PrintToCenter(Killer.Translate("level.difference", Victim.PlayerName, Config.KnifeProMaxDiff));
                     follow = false;
                 }
                 if (follow && !Config.DisableLevelDown)
@@ -1908,7 +1944,8 @@ namespace GunGame
                                 var pl = playerManager.FindBySlot(pc.Slot, "EventPlayerDeathHandler");
                                 if (pl != null)
                                 {
-                                    pc.PrintToChat(pl.Translate("level.stolen", Killer.PlayerName, Victim.PlayerName));
+                                    if (!TryPanoramaFeed(pc, pl.Translate("panorama.steal", Killer.PlayerName, Victim.PlayerName)))
+                                        pc.PrintToChat(pl.Translate("level.stolen", Killer.PlayerName, Victim.PlayerName));
                                 }
                             }
                         }
@@ -2080,7 +2117,8 @@ namespace GunGame
                         if (Config.MultiKillChat)
                         {
                             // ************************* For now we’re just print into the chat, maybe we’ll improve it later
-                            if (!KillerController.IsBot) KillerController.PrintToChat(Killer.Translate("kills.toadvance", killsPerLevel - kills));
+                            if (!KillerController.IsBot && !TryPanoramaProgress(KillerController, Killer))
+                                KillerController.PrintToChat(Killer.Translate("kills.toadvance", killsPerLevel - kills));
 
                             /*                            if ( !g_Cfg_ShowSpawnMsgInHintBox )
                                                         {
@@ -2207,8 +2245,13 @@ namespace GunGame
                                 if (!attacker.IsBot)
                                 {
                                     int slot = attacker.Slot;
+                                    long? connectionId = playerManager.FindBySlot(slot)?.ConnectionId;
                                     AddTimer(2.0f, () =>
                                     {
+                                        if (connectionId.HasValue &&
+                                            !playerManager.TryGetCurrentPlayer(slot, connectionId.Value, out _))
+                                            return;
+
                                         var pc = Utilities.GetPlayerFromSlot(slot);
                                         if (pc != null && pc.IsValid)
                                         {
@@ -2217,7 +2260,10 @@ namespace GunGame
                                             {
                                                 text = Localizer["dontshoot.knife"];
                                             }
-                                            DisplayHint(pc, text);
+                                            var current = playerManager.FindBySlot(slot);
+                                            if (current == null ||
+                                                !TryPanoramaNotice(pc, current.Translate("panorama.shoot.knife.private")))
+                                                DisplayHint(pc, text);
                                             /*                                            var pl = playerManager.FindBySlot(slot, "EventPlayerHurtHandler1");
                                                                                         if (pl != null)
                                                                                         {
@@ -2240,7 +2286,8 @@ namespace GunGame
                                         var pl = playerManager.FindBySlot(pc.Slot, "EventPlayerHurtHandler2");
                                         if (pl != null)
                                         {
-                                            pc.PrintToChat(pl.Translate("triedshoot.knife", attacker.PlayerName));
+                                            if (!TryPanoramaFeed(pc, pl.Translate("panorama.shoot.knife.public", attacker.PlayerName)))
+                                                pc.PrintToChat(pl.Translate("triedshoot.knife", attacker.PlayerName));
                                         }
                                     }
                                 }
@@ -2289,6 +2336,8 @@ namespace GunGame
                     player.TeamNum = newTeam;
                     if (newTeam < (int)CsTeam.Terrorist)
                     {
+                        HidePanoramaPanel(playerController, "gg_progress");
+                        EndSpawnProtection(slot);
                         player.CancelRespawnTimers();
                         StopTripleEffects(player);
                         if (player.State.HasFlag(PlayerStates.GrenadeLevel))
@@ -3093,7 +3142,7 @@ namespace GunGame
                     return;
                 }
 
-                if (!GGVariables.Instance.Mp_friendlyfire.GetPrimitiveValue<bool>())
+                if (!GGVariables.Instance.Mp_friendlyfire.Value)
                 {
                     if (Config.FriendlyFireOnOff)
                     {
@@ -3163,7 +3212,7 @@ namespace GunGame
         {
             if (GGVariables.Instance.Mp_friendlyfire != null)
             {
-                GGVariables.Instance.Mp_friendlyfire.SetValue(false);
+                GGVariables.Instance.Mp_friendlyfire.Value = false;
             }
 
             var playerEntities = GetValidPlayersWithBots();
@@ -3204,7 +3253,9 @@ namespace GunGame
                         var pl = playerManager.FindBySlot(pc.Slot, "CheckForTripleLevel");
                         if (pl != null)
                         {
-                            pc.PrintToChat(pl.Translate("player.leveled", client.PlayerName, Config.MultiLevelAmount));
+                            if (!TryPanoramaFeed(pc, pl.Translate("panorama.streak", client.PlayerName,
+                                Config.MultiLevelAmount, PanoramaLevelWord(pl, Config.MultiLevelAmount))))
+                                pc.PrintToChat(pl.Translate("player.leveled", client.PlayerName, Config.MultiLevelAmount));
                         }
                     }
                 }
@@ -3467,7 +3518,7 @@ namespace GunGame
             {
                 if (player.TripleGodModeApplied)
                 {
-                    pawn.TakesDamage = true;
+                    pawn.TakesDamage = !IsSpawnProtected(player.Slot, pawn);
                 }
                 if (player.TripleGravityApplied)
                 {
@@ -3634,7 +3685,7 @@ namespace GunGame
             if (GGVariables.Instance.Mp_friendlyfire == null)
                 return;
             GGVariables.Instance.Mp_friendlyfire.Public = true; // set FCVAR_NOTIFY
-            GGVariables.Instance.Mp_friendlyfire.SetValue(Status);
+            GGVariables.Instance.Mp_friendlyfire.Value = Status;
             string text;
             if (Status)
             {
@@ -3654,7 +3705,8 @@ namespace GunGame
                     var pl = playerManager.FindBySlot(pc.Slot);
                     if (pl != null)
                     {
-                        pc.PrintToCenter(pl.Translate(text));
+                        if (!TryPanoramaFeed(pc, pl.Translate($"panorama.{text}")))
+                            pc.PrintToCenter(pl.Translate(text));
                     }
                 }
             }
@@ -3729,7 +3781,9 @@ namespace GunGame
                             var pl = playerManager.FindBySlot(playerController.Slot, "Timer_HandicapUpdate");
                             if (pl != null)
                             {
-                                playerController.PrintToChat(pl.Translate("handicap.updated"));
+                                TryPanoramaProgress(playerController, pl);
+                                if (!TryPanoramaNotice(playerController, pl.Translate("panorama.handicap"), information: true))
+                                    playerController.PrintToChat(pl.Translate("handicap.updated"));
                             }
                             else
                             {
@@ -4005,7 +4059,12 @@ namespace GunGame
                     var pl = playerManager.FindBySlot(pc.Slot, "ClientSuicide");
                     if (pl != null)
                     {
-                        pc.PrintToCenter(pl.Translate(text, player.PlayerName, loose));
+                        int lost = oldLevel - newLevel;
+                        var message = lost == 1
+                            ? pl.Translate("panorama.suicide.one", player.PlayerName)
+                            : pl.Translate("panorama.suicide.many", player.PlayerName, lost, PanoramaLevelWord(pl, lost));
+                        if (!TryPanoramaFeed(pc, message))
+                            pc.PrintToCenter(pl.Translate(text, player.PlayerName, loose));
                     }
                 }
             }
@@ -4015,6 +4074,16 @@ namespace GunGame
         {
             if (GGVariables.Instance.CurrentLeader.Slot != player.Slot || newLevel <= oldLevel)
             {
+                if (Config.UsePanoramaNotifications && newLevel > oldLevel &&
+                    GGVariables.Instance.CurrentLeader.Slot >= 0 && GGVariables.Instance.CurrentLeader.Level == newLevel)
+                {
+                    foreach (var recipient in GetValidPlayers())
+                    {
+                        var current = playerManager.FindBySlot(recipient.Slot);
+                        if (current != null)
+                            TryPanoramaLeader(recipient, current.Translate("panorama.leader.tie", player.PlayerName, newLevel));
+                    }
+                }
                 return;
             }
             // newLevel > oldLevel
@@ -4033,7 +4102,8 @@ namespace GunGame
                             var pl = playerManager.FindBySlot(pc.Slot, "PrintLeaderToChat1");
                             if (pl != null)
                             {
-                                pc.PrintToCenter(pl.Translate("leading.onweapon", player.PlayerName, levelWeapon.Name));
+                                if (!TryPanoramaLeader(pc, pl.Translate("panorama.leader.weapon", player.PlayerName, levelWeapon.Name)))
+                                    pc.PrintToCenter(pl.Translate("leading.onweapon", player.PlayerName, levelWeapon.Name));
                             }
                         }
                     }
@@ -4050,7 +4120,8 @@ namespace GunGame
                             var pl = playerManager.FindBySlot(pc.Slot, "PrintLeaderToChat2");
                             if (pl != null)
                             {
-                                pc.PrintToCenter(pl.Translate("leading.onlevel", player.PlayerName, newLevel));
+                                if (!TryPanoramaLeader(pc, pl.Translate("panorama.leader.level", player.PlayerName, newLevel)))
+                                    pc.PrintToCenter(pl.Translate("leading.onlevel", player.PlayerName, newLevel));
                             }
                         }
                     }
@@ -4181,6 +4252,11 @@ namespace GunGame
                         LooserName = victimPc.PlayerName;
                     }
                     //                Logger.LogInformation($"Winner {player.PlayerName}");
+                    if (Config.UsePanoramaNotifications)
+                    {
+                        foreach (var recipient in GetValidPlayers())
+                            HidePanoramaMatch(recipient);
+                    }
                     if (Config.WinnerMessage > 0)
                     {
                         int winnerTeam = player.GetTeam();
@@ -4236,6 +4312,18 @@ namespace GunGame
                                 winnerHintTimer = null;
                             }, TimerFlags.STOP_ON_MAPCHANGE);
                         }
+                        else if (Config.WinnerMessage == 5)
+                        {
+                            foreach (var recipient in GetValidPlayers())
+                            {
+                                if (playerManager.FindBySlot(recipient.Slot) is not { } current)
+                                    continue;
+
+                                bool shown = TryPanoramaResult(recipient, current, GGVariables.Instance.GameWinner.Name, LooserName);
+                                if (Config.GetWinnerMessageMode(shown) == 3)
+                                    ShowWinnerHtmlFallback(recipient, current, GGVariables.Instance.GameWinner.Name, LooserName, winnerTeam);
+                            }
+                        }
                         else if (Config.WinnerMessage == 4)
                         {
                             var playerEntities = GetValidPlayers();
@@ -4290,8 +4378,8 @@ namespace GunGame
 
                     if (Config.AlltalkOnWin)
                     {
-                        var sv_full_alltalk = ConVar.Find("sv_full_alltalk");
-                        sv_full_alltalk?.SetValue(true);
+                        var sv_full_alltalk = ConVar<bool>.Find("sv_full_alltalk");
+                        if (sv_full_alltalk != null) sv_full_alltalk.Value = true;
                     }
                     return oldLevel;
                 }
@@ -4306,6 +4394,14 @@ namespace GunGame
                 else
                 {
                     player.CurrentKillsPerWeap = 0;
+                }
+
+                if (Level != oldLevel)
+                {
+                    CoreAPI.RaiseLevelChangedEvent(new LevelChangedEventArgs(
+                        playerSlot, Level, Level - oldLevel, KnifeSteal,
+                        Level == GGVariables.Instance.WeaponOrderCount, knife, victim));
+                    RefreshPanoramaProgress(player);
                 }
 
                 var pc = Utilities.GetPlayerFromSlot(player.Slot);
@@ -4423,7 +4519,8 @@ namespace GunGame
                             var pl = playerManager.FindBySlot(playerController.Slot, "EndMultiplayerGame");
                             if (pl != null)
                             {
-                                playerController.PrintToCenter(pl.Translate("mapend.left", seconds));
+                                if (!IsPanoramaResultVisible(playerController, pl))
+                                    playerController.PrintToCenter(pl.Translate("mapend.left", seconds));
                             }
                             else
                             {
@@ -4477,21 +4574,21 @@ namespace GunGame
         {
             Logger.LogInformation("EndMultiplayerGameNormal");
             Server.ExecuteCommand("exec " + GGVariables.Instance.ActiveConfigFolder + "/gungame.gameend.cfg");
-            var mp_timelimit = ConVar.Find("mp_timelimit");
-            var mp_fraglimit = ConVar.Find("mp_fraglimit");
-            var mp_maxrounds = ConVar.Find("mp_maxrounds");
-            var mp_winlimit = ConVar.Find("mp_winlimit");
-            mp_timelimit?.SetValue(0f);
-            mp_fraglimit?.SetValue(0);
-            mp_maxrounds?.SetValue(0);
-            mp_winlimit?.SetValue(0);
+            var mp_timelimit = ConVar<float>.Find("mp_timelimit");
+            var mp_fraglimit = ConVar<int>.Find("mp_fraglimit");
+            var mp_maxrounds = ConVar<int>.Find("mp_maxrounds");
+            var mp_winlimit = ConVar<int>.Find("mp_winlimit");
+            if (mp_timelimit != null) mp_timelimit.Value = 0f;
+            if (mp_fraglimit != null) mp_fraglimit.Value = 0;
+            if (mp_maxrounds != null) mp_maxrounds.Value = 0;
+            if (mp_winlimit != null) mp_winlimit.Value = 0;
 
 
-            var mp_ignore_round_win_conditions = ConVar.Find("mp_ignore_round_win_conditions");
-            var mp_match_end_changelevel = ConVar.Find("mp_match_end_changelevel");
+            var mp_ignore_round_win_conditions = ConVar<bool>.Find("mp_ignore_round_win_conditions");
+            var mp_match_end_changelevel = ConVar<bool>.Find("mp_match_end_changelevel");
 
-            mp_ignore_round_win_conditions?.SetValue(false);
-            mp_match_end_changelevel?.SetValue(true);
+            if (mp_ignore_round_win_conditions != null) mp_ignore_round_win_conditions.Value = false;
+            if (mp_match_end_changelevel != null) mp_match_end_changelevel.Value = true;
 
             CCSGameRules gRules = GetGameRules();
             if (gRules != null)
@@ -4684,6 +4781,11 @@ namespace GunGame
                         {
                             if (playerController != null && playerController.IsValid && playerController.Connected == PlayerConnectedState.Connected)
                             {
+                                if (Config.UsePanoramaNotifications && TryPanoramaReply(playerController,
+                                    player.Translate(success ? (player.Music ? "panorama.sound.on" : "panorama.sound.off") : "panorama.sound.error"),
+                                    success ? player.Translate("panorama.sound.saved") : ""))
+                                    return;
+
                                 if (success)
                                 {
                                     playerController.PrintToChat(player.Translate("music.success"));
@@ -4697,7 +4799,8 @@ namespace GunGame
                     }
                     else
                     {
-                        playerController.PrintToChat(player.Translate("database.error"));
+                        if (!TryPanoramaReply(playerController, player.Translate("panorama.stats.error")))
+                            playerController.PrintToChat(player.Translate("database.error"));
                     }
                 }
             }
@@ -4706,41 +4809,67 @@ namespace GunGame
         [CommandHelper(whoCanExecute: CommandUsage.CLIENT_ONLY)]
         public async void OnTopCommand(CCSPlayerController? playerController, CommandInfo command)
         {
-            if (playerController != null && playerController.IsValid)
+            if (playerController is not { IsValid: true } ||
+                playerManager.FindBySlot(playerController.Slot, "OnTopCommand") is not { } player)
+                return;
+
+            if (!Config.UsePanoramaNotifications || !IsValidHuman(playerController) || GetPanoramaLayout() == null)
             {
-                var player = playerManager.FindBySlot(playerController.Slot, "OnTopCommand");
-                if (player == null)
-                {
-                    return;
-                }
-                if (statsManager == null)
-                {
-                    playerController.PrintToChat(player.Translate("database.error"));
-                    return;
-                }
-                Dictionary<string, int> TopPlayers = await statsManager.GetTopPlayers(Config.HandicapTopRank);
-                Server.NextFrame(() =>
-                {
-                    if (playerController != null && playerController.IsValid && playerController.Connected == PlayerConnectedState.Connected)
-                    {
-                        if (TopPlayers.Count == 0)
-                        {
-                            playerController.PrintToChat(player.Translate("notop.records"));
-                            return;
-                        }
-                        var topMenu = new ChatMenu("Top GunGame");
-                        foreach (var pl in TopPlayers)
-                        {
-                            if (pl.Value == 0)
-                            {
-                                break;
-                            }
-                            topMenu.AddMenuOption($"{pl.Key} - {pl.Value}", TopMenuHandle);
-                        }
-                        MenuManager.OpenChatMenu(playerController, topMenu);
-                    }
-                });
+                await ShowChatTop(playerController, player);
+                return;
             }
+
+            int slot = playerController.Slot;
+            int generation = mapGeneration;
+            long connectionId = player.ConnectionId;
+            long requestId = ++panoramaTopRequestId;
+            panoramaTopRequests[slot] = requestId;
+
+            var entries = statsManager == null ? null : await statsManager.GetPanoramaTopPlayers(PanoramaTopLimit);
+            Server.NextFrame(() =>
+            {
+                bool IsCurrentRequest() => generation == mapGeneration &&
+                    panoramaTopRequests.TryGetValue(slot, out long latest) && latest == requestId &&
+                    playerManager.TryGetCurrentPlayer(slot, connectionId, out _);
+
+                if (!IsCurrentRequest() || Utilities.GetPlayerFromSlot(slot) is not { } recipient || !IsValidHuman(recipient))
+                    return;
+
+                if (!TryPanoramaTop(recipient, player, entries))
+                    _ = ShowChatTop(recipient, player, IsCurrentRequest);
+            });
+        }
+
+        private async Task ShowChatTop(CCSPlayerController playerController, GGPlayer player, Func<bool>? isCurrentRequest = null)
+        {
+            if (statsManager == null)
+            {
+                playerController.PrintToChat(player.Translate("database.error"));
+                return;
+            }
+
+            var topPlayers = await statsManager.GetTopPlayers(Config.HandicapTopRank);
+            Server.NextFrame(() =>
+            {
+                if (isCurrentRequest?.Invoke() == false || !playerController.IsValid ||
+                    playerController.Connected != PlayerConnectedState.Connected)
+                    return;
+
+                if (topPlayers.Count == 0)
+                {
+                    playerController.PrintToChat(player.Translate("notop.records"));
+                    return;
+                }
+
+                var topMenu = new ChatMenu("Top GunGame");
+                foreach (var entry in topPlayers)
+                {
+                    if (entry.Value == 0)
+                        break;
+                    topMenu.AddMenuOption($"{entry.Key} - {entry.Value}", TopMenuHandle);
+                }
+                MenuManager.OpenChatMenu(playerController, topMenu);
+            });
         }
         [ConsoleCommand("gg_reset", "Reset GG stats")]
         [RequiresPermissions("@css/root")]
@@ -4785,7 +4914,8 @@ namespace GunGame
                 {
                     if (statsManager == null)
                     {
-                        playerController.PrintToChat(player.Translate("database.error"));
+                        if (!TryPanoramaReply(playerController, player.Translate("panorama.stats.error")))
+                            playerController.PrintToChat(player.Translate("database.error"));
                         return;
                     }
                     int rank = await statsManager.GetPlayerRank(playerController.SteamID.ToString());
@@ -4793,6 +4923,11 @@ namespace GunGame
                     {
                         if (playerController != null && playerController.IsValid && playerController.Connected == PlayerConnectedState.Connected)
                         {
+                            if (Config.UsePanoramaNotifications && TryPanoramaReply(playerController, rank > 0
+                                ? player.Translate("panorama.rank", rank)
+                                : player.Translate(rank == 0 ? "panorama.rank.unavailable" : "panorama.stats.error")))
+                                return;
+
                             if (rank >= 0)
                                 playerController.PrintToChat(player.Translate("player.rank", rank));
                             else
@@ -4850,6 +4985,8 @@ namespace GunGame
         public void OnDisableCommand(CCSPlayerController? playerController, CommandInfo command)
         {
             runtimeGameEnabled = false;
+            ResetPanorama();
+            DisableSpawnProtection();
             GGVariables.Instance.IsActive = false;
             StopTimer(ref HandicapUpdateTimer);
             StopTimer(ref _infoTimer);
@@ -4875,6 +5012,10 @@ namespace GunGame
                 {
                     if (playerController != null && playerController.IsValid && playerController.Connected == PlayerConnectedState.Connected)
                     {
+                        if (TryPanoramaReply(playerController,
+                            player.Translate(success ? "panorama.language.saved" : "panorama.language.error")))
+                            return;
+
                         if (success)
                         {
                             playerController.PrintToChat(player.Translate("update.successful"));
@@ -4973,6 +5114,9 @@ namespace GunGame
                         {
                             if (pc != null && pc.IsValid && pc.Connected == PlayerConnectedState.Connected)
                             {
+                                if (TryPanoramaReply(pc, player.Translate(success ? "panorama.language.saved" : "panorama.language.error")))
+                                    return;
+
                                 if (success)
                                 {
                                     pc.PrintToChat(player.Translate("update.successful"));
@@ -5131,6 +5275,7 @@ namespace GunGame
                 if (playerController != null && IsValidPlayer(playerController) && TryGetPlayerPawn(playerController, out var pawn))
                 {
                     pawn.Teleport(spawn.Position, spawn.Rotation, new Vector(0, 0, 0));
+                    UpdateProtectionOrigin(slot, pawn, spawn.Position);
                 }
             });
         }
@@ -5217,6 +5362,7 @@ namespace GunGame
                 try
                 {
                     pawn.Teleport(spawn.Position, spawn.Rotation, new Vector(0, 0, 0));
+                    UpdateProtectionOrigin(slot, pawn, spawn.Position);
                 }
                 catch (Exception ex)
                 {
@@ -5266,6 +5412,7 @@ namespace GunGame
                     try
                     {
                         pawn.Teleport(spawn.Position, spawn.Rotation, new Vector(0, 0, 0));
+                        UpdateProtectionOrigin(slot, pawn, spawn.Position);
                         VerifyRandomNavSpawn(slot, spawn, retry: true);
                     }
                     catch (Exception ex)
@@ -5528,8 +5675,8 @@ namespace GunGame
         }
         private void SetSpawnRules(int spawnType)
         {
-            var respawn_on_death_ct = ConVar.Find("mp_respawn_on_death_ct");
-            var respawn_on_death_t = ConVar.Find("mp_respawn_on_death_t");
+            var respawn_on_death_ct = ConVar<bool>.Find("mp_respawn_on_death_ct");
+            var respawn_on_death_t = ConVar<bool>.Find("mp_respawn_on_death_t");
             if (respawn_on_death_ct == null)
             {
                 Logger.LogWarning("cvar respawn_on_death_ct can't be found");
@@ -5543,43 +5690,43 @@ namespace GunGame
             {
                 case 0:
                     Config.RespawnByPlugin = 0;
-                    respawn_on_death_ct?.SetValue(true);
-                    respawn_on_death_t?.SetValue(true);
+                    if (respawn_on_death_ct != null) respawn_on_death_ct.Value = true;
+                    if (respawn_on_death_t != null) respawn_on_death_t.Value = true;
                     Console.WriteLine("Plugin Respawn off");
                     Logger.LogInformation("Plugin Respawn off");
                     break;
                 case 1:
                     Config.RespawnByPlugin = 1;
-                    respawn_on_death_ct?.SetValue(true);
-                    respawn_on_death_t?.SetValue(false);
+                    if (respawn_on_death_ct != null) respawn_on_death_ct.Value = true;
+                    if (respawn_on_death_t != null) respawn_on_death_t.Value = false;
                     Console.WriteLine("Plugin Respawn T on");
                     Logger.LogInformation("Plugin Respawn T on");
                     break;
                 case 2:
                     Config.RespawnByPlugin = 2;
-                    respawn_on_death_ct?.SetValue(false);
-                    respawn_on_death_t?.SetValue(true);
+                    if (respawn_on_death_ct != null) respawn_on_death_ct.Value = false;
+                    if (respawn_on_death_t != null) respawn_on_death_t.Value = true;
                     Console.WriteLine("Plugin Respawn CT on");
                     Logger.LogInformation("Plugin Respawn CT on");
                     break;
                 case 3:
                     Config.RespawnByPlugin = 3;
-                    respawn_on_death_ct?.SetValue(false);
-                    respawn_on_death_t?.SetValue(false);
+                    if (respawn_on_death_ct != null) respawn_on_death_ct.Value = false;
+                    if (respawn_on_death_t != null) respawn_on_death_t.Value = false;
                     Console.WriteLine("Plugin Respawn T and CT on");
                     Logger.LogInformation("Plugin Respawn T and CT on");
                     break;
                 case 4:
                     Config.RespawnByPlugin = 4;
-                    respawn_on_death_ct?.SetValue(false);
-                    respawn_on_death_t?.SetValue(false);
+                    if (respawn_on_death_ct != null) respawn_on_death_ct.Value = false;
+                    if (respawn_on_death_t != null) respawn_on_death_t.Value = false;
                     Console.WriteLine("Plugin Respawn DM on");
                     Logger.LogInformation("Plugin Respawn DM on");
                     break;
                 case 5:
                     Config.RespawnByPlugin = 5;
-                    respawn_on_death_ct?.SetValue(false);
-                    respawn_on_death_t?.SetValue(false);
+                    if (respawn_on_death_ct != null) respawn_on_death_ct.Value = false;
+                    if (respawn_on_death_t != null) respawn_on_death_t.Value = false;
                     Console.WriteLine("Plugin Respawn Random NavMesh on");
                     Logger.LogInformation("Plugin Respawn Random NavMesh on");
                     break;
@@ -6126,6 +6273,9 @@ namespace GunGame
             var playerController = Utilities.GetPlayerFromSlot(Slot);
             if (playerController != null && Plugin.TryGetAlivePlayerPawn(playerController, out _))
             {
+                if (Plugin.TryPanoramaReply(playerController, Translate(Music ? "panorama.sound.on" : "panorama.sound.off")))
+                    return;
+
                 if (Music)
                 {
                     playerController.PrintToChat(Translate("music.on"));

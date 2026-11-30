@@ -1,9 +1,10 @@
 ﻿using CounterStrikeSharp.API;
 using GunGame;
 using GunGame.Variables;
+using Microsoft.Extensions.Logging;
 namespace GunGame.API
 {
-    public class CoreAPI : IAPI
+    public class CoreAPI : IAPI, IGunGamePanoramaNotifications
     {
         private GunGame _gunGame;
         public CoreAPI(GunGame gunGame)
@@ -30,6 +31,32 @@ namespace GunGame.API
             return args.Result;
         }
         public event Action<LevelChangeEventArgs>? LevelChangeEvent;
+        public event Action<LevelChangedEventArgs>? LevelChangedEvent;
+
+        internal void RaiseLevelChangedEvent(LevelChangedEventArgs args)
+        {
+            if (LevelChangedEvent is not { } handlers)
+                return;
+
+            foreach (Action<LevelChangedEventArgs> handler in handlers.GetInvocationList())
+            {
+                try
+                {
+                    handler(args);
+                }
+                catch (Exception ex)
+                {
+                    _gunGame.Logger.LogError(ex, "A GunGame level change subscriber failed for slot {Slot}.", args.Killer);
+                }
+            }
+        }
+
+        public bool TryUpdateLeaderRequirements(int slot, ulong steamId, int zeusKillsRemaining, int extraKillsRemaining) =>
+            _gunGame.TryUpdatePanoramaLeaderRequirements(slot, steamId, zeusKillsRemaining, extraKillsRemaining);
+
+        public bool TryShowKnifeStealLimit(int slot, ulong steamId) =>
+            _gunGame.TryShowPanoramaKnifeStealLimit(slot, steamId);
+
         public bool RaiseLevelChangeEvent(int killer, int level, int difference, bool knifesteal, bool lastlevel, bool knife, int victim)
         {
             var args = new LevelChangeEventArgs(killer, level, difference, knifesteal, lastlevel, knife, victim);

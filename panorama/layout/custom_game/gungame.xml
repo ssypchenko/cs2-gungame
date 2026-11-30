@@ -1,0 +1,194 @@
+<root>
+    <styles>
+        <include src="s2r://panorama/styles/custom_game/gungame.vcss_c" />
+    </styles>
+
+    <!-- The loader supplies localised text and visibility for each player. -->
+    <Panel class="gg-screen" hittest="false">
+        <Panel id="gungame_root" class="gg-layout" hittest="false">
+            <Panel class="gg-upper" hittest="false">
+                <Panel id="gg_warmup" class="gg-warmup gg-surface gg-appear gg-hidden" hittest="false">
+                    <Label id="gg_warmup_label" class="gg-secondary" text="{s:gg_warmup_label}" hittest="false" />
+                    <Label id="gg_warmup_time" class="gg-warmup-time" text="{s:gg_warmup_time}" hittest="false" />
+                </Panel>
+                <Panel id="gg_leader" class="gg-leader gg-surface gg-appear gg-hidden" hittest="false">
+                    <Label id="gg_leader_text" class="gg-leader-text" text="{s:gg_leader_text}" hittest="false" />
+                </Panel>
+            </Panel>
+
+            <Panel id="gg_feed" class="gg-feed gg-appear gg-hidden" hittest="false">
+                <Panel id="gg_feed_row_0" class="gg-feed-row gg-surface gg-empty" hittest="false">
+                    <Label id="gg_feed_text_0" class="gg-feed-text" text="{s:gg_feed_text_0}" hittest="false" />
+                </Panel>
+                <Panel id="gg_feed_row_1" class="gg-feed-row gg-surface gg-empty" hittest="false">
+                    <Label id="gg_feed_text_1" class="gg-feed-text" text="{s:gg_feed_text_1}" hittest="false" />
+                </Panel>
+                <Panel id="gg_feed_row_2" class="gg-feed-row gg-surface gg-empty" hittest="false">
+                    <Label id="gg_feed_text_2" class="gg-feed-text" text="{s:gg_feed_text_2}" hittest="false" />
+                </Panel>
+            </Panel>
+
+            <Panel class="gg-lower" hittest="false">
+                <Panel id="gg_warning" class="gg-notice gg-surface gg-appear gg-hidden" hittest="false">
+                    <Label id="gg_warning_text" class="gg-notice-text" text="{s:gg_warning_text}" hittest="false" />
+                </Panel>
+                <Panel id="gg_reply" class="gg-notice gg-surface gg-appear gg-hidden" hittest="false">
+                    <Label id="gg_reply_text" class="gg-notice-text" text="{s:gg_reply_text}" hittest="false" />
+                    <Label id="gg_reply_detail" class="gg-notice-detail gg-secondary gg-empty" text="{s:gg_reply_detail}" hittest="false" />
+                </Panel>
+            </Panel>
+
+            <Panel id="gg_progress" class="gg-progress gg-appear gg-hidden" hittest="false">
+                <Label id="gg_progress_extra" class="gg-progress-task gg-empty" text="{s:gg_progress_extra}" hittest="false" />
+                <Label id="gg_progress_zeus" class="gg-progress-task gg-empty" text="{s:gg_progress_zeus}" hittest="false" />
+                <Panel class="gg-progress-main" hittest="false">
+                    <Panel id="gg_progress_shield" class="gg-frag-shield gg-empty" hittest="false">
+                        <Label id="gg_progress_frags" class="gg-frag-value" text="{s:gg_progress_frags}" hittest="false" />
+                    </Panel>
+                    <Panel class="gg-level-column" hittest="false">
+                        <Panel class="gg-level-line" hittest="false">
+                            <Label id="gg_progress_level" class="gg-level-value" text="{s:gg_progress_level}" hittest="false" />
+                            <Label id="gg_progress_total" class="gg-level-total" text="{s:gg_progress_total}" hittest="false" />
+                        </Panel>
+                        <Panel class="gg-progress-track" hittest="false">
+                            <Panel id="gg_progress_fill" class="gg-progress-fill gg-step-0" hittest="false" />
+                        </Panel>
+                    </Panel>
+                </Panel>
+                <Panel class="gg-lead-line" hittest="false">
+                    <Label id="gg_progress_lead_label" text="{s:gg_progress_lead_label}" hittest="false" />
+                    <Label id="gg_progress_lead_name" class="gg-lead-name" text="{s:gg_progress_lead_name}" hittest="false" />
+                    <Label id="gg_progress_lead_level" text="{s:gg_progress_lead_level}" hittest="false" />
+                </Panel>
+            </Panel>
+
+            <Panel id="gg_top" class="gg-top gg-surface gg-appear gg-hidden" hittest="false">
+                <Label id="gg_top_title" class="gg-top-title" text="{s:gg_top_title}" hittest="false" />
+                <Panel class="gg-top-columns" hittest="false">
+                    <Panel id="gg_top_column_0" class="gg-top-column gg-empty" hittest="false">
+                        <Panel class="gg-top-row gg-top-column-head" hittest="false">
+                            <Label id="gg_top_player_label_0" class="gg-top-player gg-secondary" text="{s:gg_top_player_label_0}" hittest="false" />
+                            <Label id="gg_top_wins_label_0" class="gg-top-wins gg-secondary" text="{s:gg_top_wins_label_0}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_0" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_0" class="gg-top-place" text="{s:gg_top_place_0}" hittest="false" />
+                            <Label id="gg_top_player_0" class="gg-top-player" text="{s:gg_top_player_0}" hittest="false" />
+                            <Label id="gg_top_wins_0" class="gg-top-wins" text="{s:gg_top_wins_0}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_1" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_1" class="gg-top-place" text="{s:gg_top_place_1}" hittest="false" />
+                            <Label id="gg_top_player_1" class="gg-top-player" text="{s:gg_top_player_1}" hittest="false" />
+                            <Label id="gg_top_wins_1" class="gg-top-wins" text="{s:gg_top_wins_1}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_2" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_2" class="gg-top-place" text="{s:gg_top_place_2}" hittest="false" />
+                            <Label id="gg_top_player_2" class="gg-top-player" text="{s:gg_top_player_2}" hittest="false" />
+                            <Label id="gg_top_wins_2" class="gg-top-wins" text="{s:gg_top_wins_2}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_3" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_3" class="gg-top-place" text="{s:gg_top_place_3}" hittest="false" />
+                            <Label id="gg_top_player_3" class="gg-top-player" text="{s:gg_top_player_3}" hittest="false" />
+                            <Label id="gg_top_wins_3" class="gg-top-wins" text="{s:gg_top_wins_3}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_4" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_4" class="gg-top-place" text="{s:gg_top_place_4}" hittest="false" />
+                            <Label id="gg_top_player_4" class="gg-top-player" text="{s:gg_top_player_4}" hittest="false" />
+                            <Label id="gg_top_wins_4" class="gg-top-wins" text="{s:gg_top_wins_4}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_5" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_5" class="gg-top-place" text="{s:gg_top_place_5}" hittest="false" />
+                            <Label id="gg_top_player_5" class="gg-top-player" text="{s:gg_top_player_5}" hittest="false" />
+                            <Label id="gg_top_wins_5" class="gg-top-wins" text="{s:gg_top_wins_5}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_6" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_6" class="gg-top-place" text="{s:gg_top_place_6}" hittest="false" />
+                            <Label id="gg_top_player_6" class="gg-top-player" text="{s:gg_top_player_6}" hittest="false" />
+                            <Label id="gg_top_wins_6" class="gg-top-wins" text="{s:gg_top_wins_6}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_7" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_7" class="gg-top-place" text="{s:gg_top_place_7}" hittest="false" />
+                            <Label id="gg_top_player_7" class="gg-top-player" text="{s:gg_top_player_7}" hittest="false" />
+                            <Label id="gg_top_wins_7" class="gg-top-wins" text="{s:gg_top_wins_7}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_8" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_8" class="gg-top-place" text="{s:gg_top_place_8}" hittest="false" />
+                            <Label id="gg_top_player_8" class="gg-top-player" text="{s:gg_top_player_8}" hittest="false" />
+                            <Label id="gg_top_wins_8" class="gg-top-wins" text="{s:gg_top_wins_8}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_9" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_9" class="gg-top-place" text="{s:gg_top_place_9}" hittest="false" />
+                            <Label id="gg_top_player_9" class="gg-top-player" text="{s:gg_top_player_9}" hittest="false" />
+                            <Label id="gg_top_wins_9" class="gg-top-wins" text="{s:gg_top_wins_9}" hittest="false" />
+                        </Panel>
+                    </Panel>
+                    <Panel id="gg_top_column_1" class="gg-top-column gg-empty" hittest="false">
+                        <Panel class="gg-top-row gg-top-column-head" hittest="false">
+                            <Label id="gg_top_player_label_1" class="gg-top-player gg-secondary" text="{s:gg_top_player_label_1}" hittest="false" />
+                            <Label id="gg_top_wins_label_1" class="gg-top-wins gg-secondary" text="{s:gg_top_wins_label_1}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_10" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_10" class="gg-top-place" text="{s:gg_top_place_10}" hittest="false" />
+                            <Label id="gg_top_player_10" class="gg-top-player" text="{s:gg_top_player_10}" hittest="false" />
+                            <Label id="gg_top_wins_10" class="gg-top-wins" text="{s:gg_top_wins_10}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_11" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_11" class="gg-top-place" text="{s:gg_top_place_11}" hittest="false" />
+                            <Label id="gg_top_player_11" class="gg-top-player" text="{s:gg_top_player_11}" hittest="false" />
+                            <Label id="gg_top_wins_11" class="gg-top-wins" text="{s:gg_top_wins_11}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_12" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_12" class="gg-top-place" text="{s:gg_top_place_12}" hittest="false" />
+                            <Label id="gg_top_player_12" class="gg-top-player" text="{s:gg_top_player_12}" hittest="false" />
+                            <Label id="gg_top_wins_12" class="gg-top-wins" text="{s:gg_top_wins_12}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_13" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_13" class="gg-top-place" text="{s:gg_top_place_13}" hittest="false" />
+                            <Label id="gg_top_player_13" class="gg-top-player" text="{s:gg_top_player_13}" hittest="false" />
+                            <Label id="gg_top_wins_13" class="gg-top-wins" text="{s:gg_top_wins_13}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_14" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_14" class="gg-top-place" text="{s:gg_top_place_14}" hittest="false" />
+                            <Label id="gg_top_player_14" class="gg-top-player" text="{s:gg_top_player_14}" hittest="false" />
+                            <Label id="gg_top_wins_14" class="gg-top-wins" text="{s:gg_top_wins_14}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_15" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_15" class="gg-top-place" text="{s:gg_top_place_15}" hittest="false" />
+                            <Label id="gg_top_player_15" class="gg-top-player" text="{s:gg_top_player_15}" hittest="false" />
+                            <Label id="gg_top_wins_15" class="gg-top-wins" text="{s:gg_top_wins_15}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_16" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_16" class="gg-top-place" text="{s:gg_top_place_16}" hittest="false" />
+                            <Label id="gg_top_player_16" class="gg-top-player" text="{s:gg_top_player_16}" hittest="false" />
+                            <Label id="gg_top_wins_16" class="gg-top-wins" text="{s:gg_top_wins_16}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_17" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_17" class="gg-top-place" text="{s:gg_top_place_17}" hittest="false" />
+                            <Label id="gg_top_player_17" class="gg-top-player" text="{s:gg_top_player_17}" hittest="false" />
+                            <Label id="gg_top_wins_17" class="gg-top-wins" text="{s:gg_top_wins_17}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_18" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_18" class="gg-top-place" text="{s:gg_top_place_18}" hittest="false" />
+                            <Label id="gg_top_player_18" class="gg-top-player" text="{s:gg_top_player_18}" hittest="false" />
+                            <Label id="gg_top_wins_18" class="gg-top-wins" text="{s:gg_top_wins_18}" hittest="false" />
+                        </Panel>
+                        <Panel id="gg_top_row_19" class="gg-top-row gg-empty" hittest="false">
+                            <Label id="gg_top_place_19" class="gg-top-place" text="{s:gg_top_place_19}" hittest="false" />
+                            <Label id="gg_top_player_19" class="gg-top-player" text="{s:gg_top_player_19}" hittest="false" />
+                            <Label id="gg_top_wins_19" class="gg-top-wins" text="{s:gg_top_wins_19}" hittest="false" />
+                        </Panel>
+                    </Panel>
+                </Panel>
+                <Label id="gg_top_status" class="gg-top-status gg-empty" text="{s:gg_top_status}" hittest="false" />
+            </Panel>
+
+            <Panel id="gg_result" class="gg-result gg-appear gg-hidden" hittest="false">
+                <Panel class="gg-result-body gg-surface" hittest="false">
+                    <Label id="gg_result_label" class="gg-result-label gg-secondary" text="{s:gg_result_label}" hittest="false" />
+                    <Label id="gg_result_winner" class="gg-result-winner" text="{s:gg_result_winner}" hittest="false" />
+                    <Panel class="gg-result-rule" hittest="false" />
+                    <Label id="gg_result_target" class="gg-result-target gg-empty" text="{s:gg_result_target}" hittest="false" />
+                </Panel>
+            </Panel>
+        </Panel>
+    </Panel>
+</root>

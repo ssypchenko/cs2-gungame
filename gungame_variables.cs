@@ -20,7 +20,7 @@ namespace GunGame.Variables
         public bool RestartGame { get; set; } = false;
         public string ServerLanguageCode = "en";
         public string ActiveConfigFolder = "gungame";
-        public ConVar? Mp_friendlyfire { get; set; }
+        public ConVar<bool>? Mp_friendlyfire { get; set; }
         public Dictionary<int, int> CustomKillsPerLevel = new();
         public bool StatsEnabled { get; set; } = false;
         public List<Weapon> weaponsList = new();

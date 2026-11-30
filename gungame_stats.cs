@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Data;
+using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using MaxMind.GeoIP2;
@@ -15,6 +16,8 @@ using CounterStrikeSharp.API.Core.Capabilities;
  
 namespace GunGame.Stats
 {
+    public readonly record struct GunGameTopEntry(string Name, int Wins);
+
     public class StatsManager
 	{
         private GunGame Plugin;
@@ -1013,6 +1016,51 @@ namespace GunGame.Stats
             }
             return topPlayers;
         }
+        public async Task<IReadOnlyList<GunGameTopEntry>?> GetPanoramaTopPlayers(int limit)
+        {
+            if (!_isDatabaseReady)
+                return null;
+
+            DbConnection? connection = DatabaseType switch
+            {
+                DatabaseType.SQLite => new SqliteConnection($"Data Source={_dbFilePath}"),
+                DatabaseType.MySQL => new MySqlConnection(_builder.ConnectionString),
+                _ => null
+            };
+            if (connection == null)
+                return null;
+
+            await using (connection)
+            {
+                try
+                {
+                    await connection.OpenAsync();
+                    await using var command = connection.CreateCommand();
+                    command.CommandText = """
+                        SELECT name, wins FROM gungame_playerdata
+                        WHERE wins > 0
+                        ORDER BY wins DESC, authid ASC
+                        LIMIT @limit;
+                        """;
+                    var parameter = command.CreateParameter();
+                    parameter.ParameterName = "@limit";
+                    parameter.Value = limit;
+                    command.Parameters.Add(parameter);
+
+                    var entries = new List<GunGameTopEntry>(limit);
+                    await using var reader = await command.ExecuteReaderAsync();
+                    while (await reader.ReadAsync())
+                        entries.Add(new GunGameTopEntry(reader.GetString(0), reader.GetInt32(1)));
+                    return entries;
+                }
+                catch (Exception ex)
+                {
+                    Server.NextFrame(() => Plugin.Logger.LogError(ex, "Could not read the GunGame Panorama leaderboard."));
+                    return null;
+                }
+            }
+        }
+
         public async Task<bool> ToggleSound(GGPlayer player)
         {
             if (!_isDatabaseReady)

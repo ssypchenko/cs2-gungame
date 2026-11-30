@@ -17,6 +17,21 @@ public class GGConfig
     /* Random Respawn type 0 - disabled, 1 - T only, 2 - CT only, 3 - Both teams, 4 - Deathmatch spawns, 5 - Random NavMesh spawn across the whole map */
     [JsonPropertyName("RespawnByPlugin")]
     public int RespawnByPlugin { get; set; } = 0;
+    [JsonPropertyName("SpawnProtectionMode")]
+    public int SpawnProtectionMode { get; set; } = 3;
+
+    [JsonPropertyName("SpawnProtectionTimeMode")]
+    public int SpawnProtectionTimeMode { get; set; } = 1;
+
+    [JsonPropertyName("SpawnProtectionTimes")]
+    public float[] SpawnProtectionTimes { get; set; } = [2.1f, 1.9f, 1.7f, 1.5f];
+
+    [JsonPropertyName("SpawnProtectionRadius")]
+    public float SpawnProtectionRadius { get; set; } = 144;
+
+    [JsonPropertyName("SpawnProtectionFixedTime")]
+    public float SpawnProtectionFixedTime { get; set; } = 5;
+
     /* Remove objectives from map. 0 = Disabled, 1 = BOMB, 2 = HOSTAGE, 3 = BOTH*/
     [JsonPropertyName("RemoveObjectives")]
     public int RemoveObjectives { get; set; } = 3;
@@ -317,6 +332,21 @@ public class GGConfig
     [JsonPropertyName("ShowSpawnMsgInHintBox")]
     public bool ShowSpawnMsgInHintBox { get; set; } = true;
 
+    [JsonPropertyName("UsePanoramaNotifications")]
+    public bool UsePanoramaNotifications { get; set; }
+
+    // 0: automatic, 1: chat, 2: centre, 3: Panorama when enabled.
+    [JsonPropertyName("SpawnMessageMode")]
+    public int SpawnMessageMode { get; set; }
+
+    internal bool TryPanoramaSpawnMessage => UsePanoramaNotifications && SpawnMessageMode is not (1 or 2);
+
+    internal bool SpawnMessageInCentre => SpawnMessageMode == 2 ||
+        (SpawnMessageMode != 1 && !ShowSpawnMsgInHintBox);
+
+    internal int GetWinnerMessageMode(bool panoramaShown) =>
+        WinnerMessage == 5 && (!UsePanoramaNotifications || !panoramaShown) ? 3 : WinnerMessage;
+
     /**
     * Show leader level info in hint box 
     * (requires "ShowSpawnMsgInHintBox" to be "1")
@@ -597,6 +627,8 @@ public class GGConfig
     *      1 - Print in Chat.
     *      2 - Print in Centre.
     *      3 - Print in CentreHtml.
+    *      4 - Show an instructor hint.
+    *      5 - Show the Panorama result when enabled, otherwise use CentreHtml.
     */
     [JsonPropertyName("WinnerMessage")]
     public int WinnerMessage { get; set; } = 3;
