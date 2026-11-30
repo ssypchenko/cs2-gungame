@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GunGameAPI\GunGameAPI.csproj" />
+    <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
         <None Update="lang\**\*.*" CopyToOutputDirectory="PreserveNewest" />

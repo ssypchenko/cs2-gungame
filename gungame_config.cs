@@ -348,11 +348,13 @@ public class GGConfig
         WinnerMessage == 5 && (!UsePanoramaNotifications || !panoramaShown) ? 3 : WinnerMessage;
 
     /**
-    * Show leader level info in hint box 
-    * (requires "ShowSpawnMsgInHintBox" to be "1")
+    * Show the leader's position in spawn messages and the Panorama progress panel.
     */
     [JsonPropertyName("ShowLeaderInHintBox")]
     public bool ShowLeaderInHintBox { get; set; } = true;
+
+    [JsonPropertyName("LeaderDebug")]
+    public bool LeaderDebug { get; set; } = false;
 /*    
     public int? g_Cfg_ScoreboardClearDeaths { get; set; }
     public int[]? g_Cfg_RandomWeaponReservLevels { get; set; } */

@@ -50,6 +50,7 @@ namespace GunGame
         public GunGame(IStringLocalizer<GunGame> localizer)
         {
             playerManager = new(this);
+            leaderTracker = new(playerManager);
             soundMapper = new(this);
             _localizer = localizer;
         }
@@ -349,6 +350,8 @@ namespace GunGame
                             }
                         }
                         GG_Startup();
+                        if (hotReload)
+                            InitialiseLeader();
                     }
                     else
                     {
@@ -377,6 +380,7 @@ namespace GunGame
             {
                 StopTripleEffects(player);
             }
+            leaderTracker.Reset();
             playerManager.Clear();
             dbQueue?.Stop();
             dbQueue = null;
@@ -408,6 +412,7 @@ namespace GunGame
             ResetPanorama();
             DisableSpawnProtection();
             GGVariables.Instance.IsActive = false;
+            leaderTracker.Reset();
             if (reloadConfig && !LoadConfig())
             {
                 Logger.LogError("Error loading config on Restart command. Plugin is inactive");
@@ -439,14 +444,23 @@ namespace GunGame
             GG_Startup();
             FindMapObjective();
             StatsLoadRank();
-            foreach (var playerController in GetValidPlayersWithBots())
+            leaderTrackingSuspended = true;
+            try
             {
-                var player = playerManager.CreatePlayerBySlot(playerController.Slot);
-                if (player != null)
+                foreach (var playerController in GetValidPlayersWithBots())
                 {
-                    StopTripleEffects(player);
-                    player.ResetPlayer();
+                    var player = playerManager.CreatePlayerBySlot(playerController.Slot);
+                    if (player != null)
+                    {
+                        UpdateLeaderParticipation(player, playerController, playerController.TeamNum);
+                        StopTripleEffects(player);
+                        player.ResetPlayer();
+                    }
                 }
+            }
+            finally
+            {
+                leaderTrackingSuspended = false;
             }
 
             GGVariables.Instance.Tcount = CountPlayersForTeam(CsTeam.Terrorist);
@@ -456,6 +470,7 @@ namespace GunGame
             StopTimer(ref warmupTimer);
             warmupInitialized = false;
             GGVariables.Instance.WarmupFinished = !Config.WarmupEnabled;
+            InitialiseLeader();
             LoadSpawnPoints();
         }
         private void GG_Startup()
@@ -817,7 +832,6 @@ namespace GunGame
                             {
                                 Logger.LogInformation($"[GUNGAME]* OnClientPutInServer: Restore level {level} to {player.PlayerName}");
                                 player.SetLevel(level); // saved level
-                                RecalculateLeader(player.Slot, 0);
                             }
                             PlayerLevelsBeforeDisconnect.Remove(player.SavedSteamID);
                         }
@@ -833,6 +847,7 @@ namespace GunGame
                 }
             }
             player.PutInServer = true;
+            UpdateLeaderParticipation(player, playerController, playerController.TeamNum);
             Logger.LogInformation($"{player.PlayerName} ({slot}) put in server");
         }
         private void OnClientAuthorized(int slot, SteamID id)
@@ -898,6 +913,7 @@ namespace GunGame
                 Logger.LogInformation($"[GunGame] Update playerController for {player.PlayerName} ({playerController.Slot})");
             }
             playerManager.RegisterSteamId(player, previousSteamId);
+            UpdateLeaderParticipation(player, playerController, playerController.TeamNum);
             var playerIP = GetPlayerIp(playerController);
             if (playerIP != null && IsValidIP(playerIP))
             {
@@ -919,7 +935,6 @@ namespace GunGame
                         {
                             Logger.LogInformation($"[GUNGAME]* OnClientAuthorised: Restore level {level} to {player.PlayerName}");
                             player.SetLevel(level); // saved level
-                            RecalculateLeader(player.Slot, 0);
                         }
                         PlayerLevelsBeforeDisconnect.Remove(player.SavedSteamID);
                     }
@@ -1008,7 +1023,7 @@ namespace GunGame
             GGVariables.Instance.CTcount = 0;
             GGVariables.Instance.PlayerOnGrenade = 0;
             GGVariables.Instance.RoundStarted = false;
-            GGVariables.Instance.CurrentLeader.SetLeader(-1, 0);
+            leaderTracker.Reset();
             GGVariables.Instance.GameWinner = null;
             GGVariables.Instance.IsVotingCalled = false;
             GGVariables.Instance.IsCalledEnableFriendlyFire = false;
@@ -1185,11 +1200,12 @@ namespace GunGame
             panoramaTopRequests.Remove(slot);
             ClearPanoramaPlayer(slot, Utilities.GetPlayerFromSlot(slot));
             EndSpawnProtection(slot);
-            var player = playerManager.FindBySlot(slot, "OnClientDisconnect");
+            var player = playerManager.FindExistingPlayer(slot);
             if (player == null)
             {
                 return;
             }
+            RemoveLeaderParticipant(player);
             CancelAuthorisationRetry(player);
             if (!player.PutInServer)
             {
@@ -1207,16 +1223,6 @@ namespace GunGame
                     PlayerLevelsBeforeDisconnect[player.SavedSteamID] = (int)player.Level;
                 }
 
-                if (GGVariables.Instance.CurrentLeader.Slot == slot)
-                {
-                    int playerLevel = (int)player.Level;
-                    player.SetLevel(0);
-                    RecalculateLeader(slot, playerLevel, 0);
-                    if (GGVariables.Instance.CurrentLeader.Slot == slot)
-                    {
-                        GGVariables.Instance.CurrentLeader.SetLeader(-1, 0);
-                    }
-                }
                 if (Config.AutoFriendlyFire && player.State.HasFlag(PlayerStates.GrenadeLevel))
                 {
                     player.State &= ~PlayerStates.GrenadeLevel;
@@ -1257,6 +1263,7 @@ namespace GunGame
             Console.WriteLine("[GunGame]********** Start WarmupRound");
             Logger.LogInformation("[GunGame]********** Start WarmupRound");
             warmupInitialized = true;
+            leaderTracker.Reset();
             WarmupCounter = 0;
             if (warmupTimer == null)
             {
@@ -1407,7 +1414,7 @@ namespace GunGame
                 Logger.LogError($"[GUNGAME]PlayerSpawnHandler: Can't find player for {playerController.PlayerName}");
                 return HookResult.Continue;
             }
-            client.TeamNum = playerController.TeamNum;
+            UpdateLeaderParticipation(client, playerController, playerController.TeamNum);
             SkipSpawn.Remove(client.Slot);
             client.CancelRespawnTimers();
             StartSpawnProtection(playerController, client);
@@ -1525,22 +1532,8 @@ namespace GunGame
                 if (Config.SpawnMessageInCentre)
                 {
                     playerController.PrintToCenter(client.Translate("your.level", Level, GGVariables.Instance.WeaponOrderCount));
-                    if (Config.ShowLeaderInHintBox && GGVariables.Instance.CurrentLeader.Slot > -1)
-                    {
-                        int leaderLevel = (int)GGVariables.Instance.CurrentLeader.Level;
-                        if (client.Level == GGVariables.Instance.CurrentLeader.Level)
-                        {
-                            playerController.PrintToChat(client.Translate("you.leader"));
-                        }
-                        else if (Level == leaderLevel)
-                        {
-                            playerController.PrintToChat(client.Translate("onleader.level"));
-                        }
-                        else
-                        {
-                            playerController.PrintToChat(client.Translate("leader.level", leaderLevel));
-                        }
-                    }
+                    if (Config.ShowLeaderInHintBox)
+                        PrintLeaderPosition(playerController, client);
                     if (Config.MultiKillChat && (killsPerLevel > 1))
                     {
                         playerController.PrintToChat(client.Translate("kills.toadvance", killsPerLevel - client.CurrentKillsPerWeap));
@@ -1549,6 +1542,8 @@ namespace GunGame
                 else
                 {
                     playerController.PrintToChat(client.Translate("your.level", Level, GGVariables.Instance.WeaponOrderCount));
+                    if (Config.ShowLeaderInHintBox)
+                        PrintLeaderPosition(playerController, client);
 
                     if (Config.MultiKillChat && (killsPerLevel > 1))
                     {
@@ -1559,6 +1554,19 @@ namespace GunGame
             return HookResult.Continue;
         }
         private HookResult EventPlayerDeathHandler(EventPlayerDeath @event, GameEventInfo info)
+        {
+            BeginLeaderEvent();
+            try
+            {
+                return ProcessPlayerDeath(@event, info);
+            }
+            finally
+            {
+                EndLeaderEvent();
+            }
+        }
+
+        private HookResult ProcessPlayerDeath(EventPlayerDeath @event, GameEventInfo info)
         {
             if (@event == null || @event.Userid == null)
             {
@@ -2010,7 +2018,6 @@ namespace GunGame
                         Respawn(VictimController);
                         return HookResult.Continue;
                     }
-                    PrintLeaderToChat(Killer, oldLevelKiller, level);
                     Killer.CurrentLevelPerRound++;
 
                     if (Config.TurboMode)
@@ -2172,7 +2179,6 @@ namespace GunGame
                 return HookResult.Continue;
             }
             Killer.CurrentLevelPerRound++;
-            PrintLeaderToChat(Killer, oldLevelKiller, level);
 
             if (Config.TurboMode || Config.KnifeElite)
             {
@@ -2330,10 +2336,12 @@ namespace GunGame
                 if (!playerController.IsValid || (newTeam == 0 && disconnect))
                     return HookResult.Continue;
                 int slot = playerController.Slot;
-                var player = playerManager.FindBySlot(slot, "EventPlayerTeamHandler");
+                var player = disconnect
+                    ? playerManager.FindExistingPlayer(slot)
+                    : playerManager.FindBySlot(slot, "EventPlayerTeamHandler");
                 if (player != null)
                 {
-                    player.TeamNum = newTeam;
+                    UpdateLeaderParticipation(player, playerController, disconnect ? 0 : newTeam);
                     if (newTeam < (int)CsTeam.Terrorist)
                     {
                         HidePanoramaPanel(playerController, "gg_progress");
@@ -2345,7 +2353,6 @@ namespace GunGame
                             player.State &= ~PlayerStates.GrenadeLevel;
                             GGVariables.Instance.PlayerOnGrenade = Math.Max(0, GGVariables.Instance.PlayerOnGrenade - 1);
                         }
-                        RecalculateLeader(slot, (int)player.Level, 0);
                     }
                 }
                 if (newTeam == 2 || newTeam == 3)
@@ -2470,25 +2477,36 @@ namespace GunGame
             }
             if (GGVariables.Instance.FirstRound)
             {
-                PlayerLevelsBeforeDisconnect.Clear();
-                var playerEntities = GetValidPlayersWithBots();
-                if (playerEntities != null && playerEntities.Count > 0)
+                leaderTracker.Reset();
+                leaderTrackingSuspended = true;
+                try
                 {
-                    foreach (var playerController in playerEntities)
+                    PlayerLevelsBeforeDisconnect.Clear();
+                    var playerEntities = GetValidPlayersWithBots();
+                    if (playerEntities != null && playerEntities.Count > 0)
                     {
-                        var client = playerManager.FindBySlot(playerController.Slot, "EventRoundStartHandler");
-                        if (client != null)
+                        foreach (var playerController in playerEntities)
                         {
-                            client.SetLevel(1);
-                            UpdatePlayerScoreLevel(client);
-                            if (Config.ShootKnifeBlock)
+                            var client = playerManager.FindBySlot(playerController.Slot, "EventRoundStartHandler");
+                            if (client != null)
                             {
-                                ForgiveShots(playerController.Slot);
+                                UpdateLeaderParticipation(client, playerController, playerController.TeamNum);
+                                client.SetLevel(1);
+                                UpdatePlayerScoreLevel(client);
+                                if (Config.ShootKnifeBlock)
+                                {
+                                    ForgiveShots(playerController.Slot);
+                                }
                             }
                         }
                     }
                 }
+                finally
+                {
+                    leaderTrackingSuspended = false;
+                }
                 GGVariables.Instance.FirstRound = false;
+                InitialiseLeader();
             }
 
             /* Only remove the hostages on after it been initialized */
@@ -3487,14 +3505,14 @@ namespace GunGame
                 Logger.LogError($"[GunGame] ******* PlaySoundForLeaderLevel: Can't find player from slot {slot}");
                 return;
             }
-            Weapon? wep = GGVariables.Instance.weaponsList.FirstOrDefault(w => w.Level == player.Level);
-            if (wep != null && wep.LevelIndex == SpecialWeapon.HegrenadeLevelIndex)
+            var wep = player.LevelWeapon;
+            if (wep.LevelIndex == SpecialWeapon.HegrenadeLevelIndex)
             {
                 PlayConfiguredSound("NadeInfo", 0.7f);
                 //                PlaySoundDelayed(1.0f, null!, Config.NadeInfoSound);
                 return;
             }
-            if (wep != null && wep.LevelIndex == SpecialWeapon.KnifeLevelIndex)
+            if (wep.LevelIndex == SpecialWeapon.KnifeLevelIndex)
             {
                 Logger.LogInformation($"[GunGame] ******* PlaySoundForLeaderLevel: Knife for player {player.PlayerName}");
                 PlayConfiguredSound("KnifeInfo", 0.7f);
@@ -3596,63 +3614,6 @@ namespace GunGame
         private static bool IsWeaponKnife(string weapon)
         {
             return weapon.Contains("knife") || weapon.Contains("bayonet");
-        }
-        private void RecalculateLeader(int slot, int oldLevel, int newLevel = 0)
-        {
-            if (newLevel == oldLevel)
-            {
-                return;
-            }
-            if (newLevel < oldLevel)
-            {
-                if (GGVariables.Instance.CurrentLeader.Slot < 0)
-                {
-                    return;
-                }
-                if (slot == GGVariables.Instance.CurrentLeader.Slot)
-                {
-                    // was the leader
-                    var newLeader = playerManager.FindLeader();
-                    if (newLeader != null)
-                    {
-                        GGVariables.Instance.CurrentLeader.SetLeader(newLeader.Slot, (int)newLeader.Level);
-                        if (newLeader.Slot != slot)
-                        {
-                            PlaySoundForLeaderLevel(newLeader.Slot);
-                        }
-                    }
-                    else
-                    {
-                        GGVariables.Instance.CurrentLeader.SetLeader(-1, 0);
-                    }
-                    return;
-                }
-                return;  // was not a leader
-            }
-            if (GGVariables.Instance.CurrentLeader.Slot < 0)  // newLevel > oldLevel
-            {
-                GGVariables.Instance.CurrentLeader.SetLeader(slot, newLevel);
-                PlaySoundForLeaderLevel(slot);
-                return;
-            }
-            if (GGVariables.Instance.CurrentLeader.Slot == slot) // still leading
-            {
-                PlaySoundForLeaderLevel(slot);
-                return;
-            }
-            if (newLevel <= GGVariables.Instance.CurrentLeader.Level) // CurrentLeader != client
-            {
-                // not leading
-                return;
-            }
-            if (newLevel > GGVariables.Instance.CurrentLeader.Level)
-            {
-                GGVariables.Instance.CurrentLeader.SetLeader(slot, newLevel);
-                PlaySoundForLeaderLevel(slot); // start leading
-                return;
-            }
-            // new level == leader level // tied to the lead
-            PlaySoundForLeaderLevel(slot);
         }
         private static void FindMapObjective()
         {
@@ -3771,8 +3732,8 @@ namespace GunGame
                             continue;
                         }
                         uint previousLevel = player.Level;
-                        player.SetLevel(level);
                         player.CurrentKillsPerWeap = 0;
+                        player.SetLevel(level);
                         LogHandicapDebug(
                             $"Periodic decision: player={player.PlayerName}, result=apply, " +
                             $"previousLevel={previousLevel}, newLevel={player.Level}.");
@@ -3939,8 +3900,8 @@ namespace GunGame
             {
                 Logger.LogInformation($"Give Handicap level to {player.PlayerName} ({player.Slot}), up from {player.Level} to {level}");
                 uint previousLevel = player.Level;
-                player.SetLevel(level);
                 player.CurrentKillsPerWeap = 0;
+                player.SetLevel(level);
                 UpdatePlayerScoreLevel(player);
                 LogHandicapDebug(
                     $"Join decision: player={player.PlayerName}, result=apply, " +
@@ -4068,94 +4029,21 @@ namespace GunGame
                     }
                 }
             }
-            PrintLeaderToChat(player, oldLevel, newLevel);
-        }
-        private void PrintLeaderToChat(GGPlayer player, int oldLevel, int newLevel)
-        {
-            if (GGVariables.Instance.CurrentLeader.Slot != player.Slot || newLevel <= oldLevel)
-            {
-                if (Config.UsePanoramaNotifications && newLevel > oldLevel &&
-                    GGVariables.Instance.CurrentLeader.Slot >= 0 && GGVariables.Instance.CurrentLeader.Level == newLevel)
-                {
-                    foreach (var recipient in GetValidPlayers())
-                    {
-                        var current = playerManager.FindBySlot(recipient.Slot);
-                        if (current != null)
-                            TryPanoramaLeader(recipient, current.Translate("panorama.leader.tie", player.PlayerName, newLevel));
-                    }
-                }
-                return;
-            }
-            // newLevel > oldLevel
-            if (GGVariables.Instance.CurrentLeader.Slot == player.Slot)
-            {
-                // say leading on level X
-                var levelWeapon = player.LevelWeapon;
-                if (Config.ShowLeaderWeapon && levelWeapon != null && levelWeapon.Index > 0)
-                {
-                    var pe = GetValidPlayers();
-                    //                    Utilities.GetPlayers().Where(p => p != null && p.IsValid && p.Connected == PlayerConnectedState.Connected && !p.IsBot && !p.IsHLTV);
-                    if (pe != null && pe.Any())
-                    {
-                        foreach (var pc in pe)
-                        {
-                            var pl = playerManager.FindBySlot(pc.Slot, "PrintLeaderToChat1");
-                            if (pl != null)
-                            {
-                                if (!TryPanoramaLeader(pc, pl.Translate("panorama.leader.weapon", player.PlayerName, levelWeapon.Name)))
-                                    pc.PrintToCenter(pl.Translate("leading.onweapon", player.PlayerName, levelWeapon.Name));
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    //                    Server.PrintToChatAll(Localizer["leading.onlevel", player.PlayerName, newLevel]);
-                    var pe = GetValidPlayers();
-                    //                    Utilities.GetPlayers().Where(p => p != null && p.IsValid && p.Connected == PlayerConnectedState.Connected && !p.IsBot && !p.IsHLTV);
-                    if (pe != null && pe.Any())
-                    {
-                        foreach (var pc in pe)
-                        {
-                            var pl = playerManager.FindBySlot(pc.Slot, "PrintLeaderToChat2");
-                            if (pl != null)
-                            {
-                                if (!TryPanoramaLeader(pc, pl.Translate("panorama.leader.level", player.PlayerName, newLevel)))
-                                    pc.PrintToCenter(pl.Translate("leading.onlevel", player.PlayerName, newLevel));
-                            }
-                        }
-                    }
-                }
-                return;
-            }
-            // CurrentLeader != client
-            if (newLevel < GGVariables.Instance.CurrentLeader.Level)
-            {
-                var playerController = Utilities.GetPlayerFromSlot(player.Slot);
-                if (playerController != null && IsValidHuman(playerController))
-                {
-                    // say how much to the lead
-                    playerController.PrintToChat(player.Translate("levels.behind", GGVariables.Instance.CurrentLeader.Level - newLevel));
-                }
-                return;
-            }
-            // new level == leader level
-            // say tied to the lead on level X
-            var playerEntities = GetValidPlayers();
-            //            Utilities.GetPlayers().Where(p => p != null && p.IsValid && p.Connected == PlayerConnectedState.Connected && !p.IsBot && !p.IsHLTV);
-            if (playerEntities != null && playerEntities.Any())
-            {
-                foreach (var pc in playerEntities)
-                {
-                    var pl = playerManager.FindBySlot(pc.Slot, "PrintLeaderToChat3");
-                    if (pl != null)
-                    {
-                        pc.PrintToCenter(pl.Translate("tiedwith.leader", player.PlayerName, newLevel));
-                    }
-                }
-            }
         }
         public int ChangeLevel(GGPlayer player, int difference, bool KnifeSteal = false, CCSPlayerController victimPc = null!)
+        {
+            BeginLeaderEvent();
+            try
+            {
+                return ApplyLevelChange(player, difference, KnifeSteal, victimPc);
+            }
+            finally
+            {
+                EndLeaderEvent();
+            }
+        }
+
+        private int ApplyLevelChange(GGPlayer player, int difference, bool KnifeSteal, CCSPlayerController victimPc)
         {
             if (difference == 0 || !GGVariables.Instance.IsActive || warmupInitialized || GGVariables.Instance.GameWinner != null)
             {
@@ -4386,7 +4274,6 @@ namespace GunGame
 
                 // Client got new level
                 player.SetLevel(Level);
-                RecalculateLeader(player.Slot, oldLevel, Level);
                 if (KnifeSteal && Config.KnifeProRecalcPoints && (oldLevel != Level))
                 {
                     player.CurrentKillsPerWeap = player.CurrentKillsPerWeap * GetCustomKillPerLevel(Level) / GetCustomKillPerLevel(oldLevel);
@@ -4398,10 +4285,10 @@ namespace GunGame
 
                 if (Level != oldLevel)
                 {
+                    RecordLeaderEventLevelChange(player, oldLevel);
                     CoreAPI.RaiseLevelChangedEvent(new LevelChangedEventArgs(
                         playerSlot, Level, Level - oldLevel, KnifeSteal,
                         Level == GGVariables.Instance.WeaponOrderCount, knife, victim));
-                    RefreshPanoramaProgress(player);
                 }
 
                 var pc = Utilities.GetPlayerFromSlot(player.Slot);
@@ -4988,6 +4875,7 @@ namespace GunGame
             ResetPanorama();
             DisableSpawnProtection();
             GGVariables.Instance.IsActive = false;
+            leaderTracker.Reset();
             StopTimer(ref HandicapUpdateTimer);
             StopTimer(ref _infoTimer);
             foreach (var player in playerManager.GetPlayers())
@@ -5168,7 +5056,7 @@ namespace GunGame
                 return;
             }
 
-            ggPlayer.TeamNum = player.TeamNum;
+            UpdateLeaderParticipation(ggPlayer, player, player.TeamNum);
             ggPlayer.CancelRespawnTimers();
             uint respawnSequence = ggPlayer.RespawnSequence;
             int playerSlot = ggPlayer.Slot;
@@ -5991,22 +5879,18 @@ namespace GunGame
                 return playerMap.Values.ToList();
             }
         }
-        public GGPlayer? FindLeader()
+        internal GGPlayer? FindExistingPlayer(int slot)
         {
-            GGPlayer? leader = null;
-            uint leaderLevel = 0;
             lock (lockObject)
-            {
-                foreach (var player in playerMap.Values)
-                {
-                    if (player.IsInActiveTeam && player.Level > leaderLevel)
-                    {
-                        leaderLevel = player.Level;
-                        leader = player;
-                    }
-                }
-            }
-            return leader;
+                return playerMap.TryGetValue(slot, out var player) ? player : null;
+        }
+
+        public GGPlayer? FindLeader() => Plugin.CurrentLeader;
+
+        internal GGPlayer? FindLeaderCandidate(GGPlayer? previousLeader = null)
+        {
+            lock (lockObject)
+                return LeaderTracker.FindCandidate(playerMap.Values, previousLeader);
         }
         public void ForgetPlayer(int slot)
         {
@@ -6141,7 +6025,7 @@ namespace GunGame
             PlayerName = playerController.PlayerName;
             SavedSteamID = playerController.SteamID;
             IsBot = playerController.IsBot;
-            TeamNum = playerController.TeamNum;
+            Plugin.UpdateLeaderParticipation(this, playerController, playerController.TeamNum);
         }
         public string PlayerName { get; private set; }
         public uint Level { get; private set; } = 1;
@@ -6152,6 +6036,7 @@ namespace GunGame
         public bool IsBot { get; set; } = false;
         public int TeamNum { get; set; }
         public bool IsInActiveTeam => TeamNum == (int)CsTeam.Terrorist || TeamNum == (int)CsTeam.CounterTerrorist;
+        internal bool LeaderParticipant { get; set; }
         public int NumberOfNades { get; set; } = 0;
         public bool BlockFastSwitchOnChange { get; set; } = true;
         public bool BlockSwitch { get; set; } = false;
@@ -6254,15 +6139,18 @@ namespace GunGame
         {
             if (setLevel > GGVariables.Instance.WeaponOrderCount || setLevel < 0)
                 return;
+            uint oldLevel;
             lock (lockObject)
             {
+                oldLevel = Level;
                 this.Level = (uint)setLevel;
                 if (setLevel > 0)
                     LevelWeapon = GGVariables.Instance.weaponsList.FirstOrDefault(w => w.Level == Level) ?? new();
                 else
                     LevelWeapon = new();
             }
-            //            if (!IsBot) Plugin.Logger.LogInformation($"{PlayerName} ({Slot}) - level {Level}");
+            if (oldLevel != Level)
+                Plugin.OnTrackedLevelChanged(this, oldLevel);
         }
         public void SetSound(bool value)
         {

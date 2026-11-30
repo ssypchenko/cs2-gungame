@@ -261,19 +261,34 @@ public partial class GunGame
         return player.Translate($"panorama.word.level.{suffix}");
     }
 
-    private void RefreshPanoramaProgress(GGPlayer changed)
+    private void RefreshVisibleLeaderProgress()
     {
-        if (!Config.UsePanoramaNotifications)
+        if (!Config.UsePanoramaNotifications || !Config.ShowLeaderInHintBox)
             return;
 
         foreach (var recipient in GetValidPlayers())
         {
-            if (recipient.Slot == changed.Slot)
-                TryPanoramaProgress(recipient, changed);
-            else if (panoramaPlayers.TryGetValue(recipient.Slot, out var state) && state.Visible.Contains("gg_progress") &&
-                playerManager.FindBySlot(recipient.Slot) is { } current)
+            if (panoramaPlayers.TryGetValue(recipient.Slot, out var state) && state.Visible.Contains("gg_progress") &&
+                playerManager.FindExistingPlayer(recipient.Slot) is { } current)
                 TryPanoramaProgress(recipient, current);
         }
+    }
+
+    private bool TryRefreshPlayerProgress(GGPlayer player, bool leaderChanged)
+    {
+        if (!Config.UsePanoramaNotifications || !player.LeaderParticipant || player.IsBot)
+            return false;
+
+        var recipient = Utilities.GetPlayerFromSlot(player.Slot);
+        if (recipient == null || !IsValidHuman(recipient))
+            return false;
+
+        if (leaderChanged && Config.ShowLeaderInHintBox &&
+            panoramaPlayers.TryGetValue(player.Slot, out var state) &&
+            state.Visible.Contains("gg_progress") && state.ConnectionId == player.ConnectionId)
+            return true;
+
+        return TryPanoramaProgress(recipient, player);
     }
 
     private bool TryPanoramaProgress(CCSPlayerController recipient, GGPlayer player)
@@ -285,10 +300,17 @@ public partial class GunGame
 
         int level = (int)player.Level;
         int kills = GetCustomKillPerLevel(level);
-        var leader = GGVariables.Instance.CurrentLeader;
-        string leaderName = Config.ShowLeaderInHintBox && leader.Slot >= 0
-            ? playerManager.FindBySlot(leader.Slot)?.PlayerName ?? ""
-            : "";
+        var leader = Config.ShowLeaderInHintBox ? CurrentLeader : null;
+        string leaderName = leader?.PlayerName ?? "";
+        string leaderLabel = leader == null ? "" : ReferenceEquals(player, leader)
+            ? player.Translate("panorama.lead.self")
+            : player.Level == leader.Level ? player.Translate("panorama.lead.tie")
+            : player.Translate("panorama.lead.label");
+        string leaderLevel = leader == null ? "" : ((int)leader.Level).ToString(CultureInfo.InvariantCulture);
+        if (leader != null && player.Level < leader.Level)
+            leaderLevel += $" (-{leader.Level - player.Level})";
+        if (ReferenceEquals(player, leader))
+            leaderName = "";
         bool showFrags = Config.MultiKillChat && kills > 1;
 
         return TryUsePanorama(recipient, (layout, state) =>
@@ -299,9 +321,9 @@ public partial class GunGame
             layout.SetHasClassForPlayer(recipient, "gg_progress_shield", "gg-empty", !showFrags);
             SetPanoramaText(layout, recipient, "gg_progress_frags",
                 showFrags ? $"{Math.Clamp(player.CurrentKillsPerWeap, 0, kills)}/{kills}" : "");
-            SetPanoramaText(layout, recipient, "gg_progress_lead_label", leaderName.Length > 0 ? player.Translate("panorama.lead.label") : "");
+            SetPanoramaText(layout, recipient, "gg_progress_lead_label", leaderLabel);
             SetPanoramaText(layout, recipient, "gg_progress_lead_name", leaderName);
-            SetPanoramaText(layout, recipient, "gg_progress_lead_level", leaderName.Length > 0 ? leader.Level.ToString(CultureInfo.InvariantCulture) : "");
+            SetPanoramaText(layout, recipient, "gg_progress_lead_level", leaderLevel);
             SetPanoramaText(layout, recipient, "gg_progress_zeus",
                 state.ZeusKills > 0 ? player.Translate("panorama.zeus", state.ZeusKills) : "");
             SetPanoramaText(layout, recipient, "gg_progress_extra",

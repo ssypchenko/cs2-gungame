@@ -106,7 +106,7 @@ namespace GunGame.API
         }
         public int GetMaxCurrentLevel()
         {
-            var player = _gunGame.playerManager.FindLeader();
+            var player = _gunGame.CurrentLeader;
             if (player != null)
                 return (int)player.Level;
             return 0;

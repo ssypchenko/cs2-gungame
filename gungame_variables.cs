@@ -28,7 +28,6 @@ namespace GunGame.Variables
         public List<string> WeaponsSkipFastSwitch = new();
         public bool IsActive = false;  // GG is active
         public Winner? GameWinner { get; set; }
-        public Leader CurrentLeader { get; set; } = new();
         public bool RoundStarted { get; set; } = false;
         public int Round = 0;
         public Objectives MapStatus { get; set; }

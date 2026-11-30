@@ -110,20 +110,6 @@ namespace GunGame.Models
         public int Ammo { get; set; }  = -1;
         public int ClipSize { get; set; }  = -1;
     }
-    public class Leader
-    {
-        private readonly object lockObject = new();
-        public uint Level { get; private set; } = 0;
-        public int Slot { get; private set; } = -1;
-        public void SetLeader (int slot, int level)
-        {
-            lock (lockObject)
-            {
-                Level = (uint)level;
-                Slot = slot;
-            }
-        }
-    }
     public class Winner
     {
         public int Slot { get; set; } = 0;
