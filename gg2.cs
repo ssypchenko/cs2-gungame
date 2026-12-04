@@ -243,9 +243,14 @@ namespace GunGame
         private static readonly object spawnLock = new object(); // Lock for thread safety
         private static readonly HashSet<Vector> usedSpawnPoints = new HashSet<Vector>(); // Stores currently used spawn points
         private const int RandomNavSpawnMaxAttempts = 96;
+        private const int RandomNavSpawnFirstPassAttempts = 48;
+        private const int RandomNavSpawnPointInitialSampleAttempts = 16;
+        private const int RandomNavSpawnMaxPointsPerArea = 4;
         private const float RandomNavSpawnHullHalfWidth = 16.0f;
         private const float RandomNavSpawnHullHeight = 72.0f;
         private const float RandomNavSpawnAreaMargin = 18.0f;
+        private const float RandomNavSpawnPointMinSeparation = 144.0f;
+        private const float RandomNavSpawnPointContainsZTolerance = 1.0f;
         private const float RandomNavSpawnFloorProbeUp = 16.0f;
         private const float RandomNavSpawnFloorProbeDown = 48.0f;
         private const float RandomNavSpawnFloorOffset = 2.0f;
@@ -253,10 +258,52 @@ namespace GunGame
         private const float RandomNavSpawnVerifyDelay = 0.10f;
         private const float RandomNavSpawnVerifyTolerance = 96.0f;
         private readonly List<CCSNavArea> randomNavSpawnAreas = new();
+        private readonly Queue<uint> randomNavSpawnAreaHistory = new();
+        private readonly HashSet<uint> randomNavSpawnAreaHistorySet = new();
+        private readonly Dictionary<uint, int> randomNavSpawnAreaHistoryCounts = new();
+        private readonly Dictionary<uint, RandomNavSpawnPointPool> randomNavSpawnPointPools = new();
         private readonly HashSet<int> skipRandomNavSpawnOnce = new();
+        private int randomNavSpawnAreaHistoryLimit;
+        private long randomNavSpawnSearchSequence;
         private bool randomNavSpawnLoadAttempted;
         private bool randomNavSpawnFallbackWarningLogged;
         private bool randomNavSpawnFailureWarningLogged;
+
+        private sealed class RandomNavSpawnPoint
+        {
+            public Vector Position { get; }
+            public bool CheckedThisCycle { get; set; }
+            public long LastCheckedSearchSequence { get; set; }
+
+            public RandomNavSpawnPoint(Vector position)
+            {
+                Position = position;
+            }
+        }
+
+        private sealed class RandomNavSpawnPointPool
+        {
+            public List<RandomNavSpawnPoint> Points { get; } = new();
+        }
+
+        private sealed class RandomNavSpawnResult
+        {
+            public SpawnInfo SpawnInfo { get; }
+            public uint? NavAreaId { get; }
+            public Vector? NavPoint { get; }
+            public bool IsFreshNavPoint { get; }
+            public long SearchSequence { get; }
+
+            public RandomNavSpawnResult(SpawnInfo spawnInfo, uint? navAreaId, Vector? navPoint, bool isFreshNavPoint, long searchSequence)
+            {
+                SpawnInfo = spawnInfo;
+                NavAreaId = navAreaId;
+                NavPoint = navPoint;
+                IsFreshNavPoint = isFreshNavPoint;
+                SearchSequence = searchSequence;
+            }
+        }
+
         private static readonly HashSet<string> NonKnifeDamageWeapons = new HashSet<string>(StringComparer.Ordinal)
         {
             "hegrenade",
@@ -1007,6 +1054,12 @@ namespace GunGame
             SkipSpawn.Clear();
             skipRandomNavSpawnOnce.Clear();
             randomNavSpawnAreas.Clear();
+            randomNavSpawnAreaHistory.Clear();
+            randomNavSpawnAreaHistorySet.Clear();
+            randomNavSpawnAreaHistoryCounts.Clear();
+            randomNavSpawnPointPools.Clear();
+            randomNavSpawnAreaHistoryLimit = 0;
+            randomNavSpawnSearchSequence = 0;
             randomNavSpawnLoadAttempted = false;
             randomNavSpawnFallbackWarningLogged = false;
             randomNavSpawnFailureWarningLogged = false;
@@ -5183,6 +5236,7 @@ namespace GunGame
         private void LoadRandomNavSpawnAreas()
         {
             randomNavSpawnAreas.Clear();
+            randomNavSpawnAreaHistoryLimit = 0;
             randomNavSpawnLoadAttempted = true;
 
             try
@@ -5211,6 +5265,11 @@ namespace GunGame
                     randomNavSpawnFallbackWarningLogged = true;
                 }
             }
+
+            if (randomNavSpawnAreas.Count > 0)
+            {
+                randomNavSpawnAreaHistoryLimit = Math.Max(1, randomNavSpawnAreas.Count / 3);
+            }
         }
 
         private void ScheduleRandomNavSpawn(int slot)
@@ -5236,8 +5295,8 @@ namespace GunGame
                     return;
                 }
 
-                var spawn = GetRandomNavSpawnPoint(slot, playerController.TeamNum, pawn, Config.SpawnDistance);
-                if (spawn == null)
+                var spawnResult = GetRandomNavSpawnPoint(slot, playerController.TeamNum, pawn, Config.SpawnDistance);
+                if (spawnResult == null)
                 {
                     if (!randomNavSpawnFailureWarningLogged)
                     {
@@ -5247,9 +5306,11 @@ namespace GunGame
                     return;
                 }
 
+                var spawn = spawnResult.SpawnInfo;
                 try
                 {
                     pawn.Teleport(spawn.Position, spawn.Rotation, new Vector(0, 0, 0));
+                    RecordRandomNavSpawnUsage(spawnResult);
                     UpdateProtectionOrigin(slot, pawn, spawn.Position);
                 }
                 catch (Exception ex)
@@ -5352,77 +5413,64 @@ namespace GunGame
             }
         }
 
-        private SpawnInfo? GetRandomNavSpawnPoint(int slot, int team, CCSPlayerPawn pawn, double minDistance)
+        private RandomNavSpawnResult? GetRandomNavSpawnPoint(int slot, int team, CCSPlayerPawn pawn, double minDistance)
         {
             if (!randomNavSpawnLoadAttempted)
             {
                 LoadRandomNavSpawnAreas();
             }
 
+            long searchSequence = ++randomNavSpawnSearchSequence;
             if (randomNavSpawnAreas.Count > 0)
             {
-                for (int attempt = 0; attempt < RandomNavSpawnMaxAttempts; attempt++)
+                var areasOutsideHistory = new List<CCSNavArea>();
+                foreach (var area in randomNavSpawnAreas)
                 {
-                    var area = randomNavSpawnAreas[random.Next(randomNavSpawnAreas.Count)];
-                    var min = area.Min;
-                    var max = area.Max;
-
-                    float marginX = Math.Min(RandomNavSpawnAreaMargin, area.Width * 0.45f);
-                    float marginY = Math.Min(RandomNavSpawnAreaMargin, area.Height * 0.45f);
-                    float minX = min.X + marginX;
-                    float maxX = max.X - marginX;
-                    float minY = min.Y + marginY;
-                    float maxY = max.Y - marginY;
-
-                    float x = minX >= maxX ? area.Center.X : minX + (float)random.NextDouble() * (maxX - minX);
-                    float y = minY >= maxY ? area.Center.Y : minY + (float)random.NextDouble() * (maxY - minY);
-                    var navPoint = area.GetClosestPoint(new Vector(x, y, area.Center.Z));
-
-                    var floorStart = new Vector(navPoint.X, navPoint.Y, navPoint.Z + RandomNavSpawnFloorProbeUp);
-                    var floorEnd = new Vector(navPoint.X, navPoint.Y, navPoint.Z - RandomNavSpawnFloorProbeDown);
-                    var floorTrace = CSTrace.TraceEndShape(
-                        floorStart,
-                        floorEnd,
-                        ignoreEntity: pawn,
-                        options: new CSTraceOptions
-                        {
-                            InteractsWith = Masks.PlayerSolidBrushOnly,
-                            InteractsExclude = Contents.Pickup
-                        });
-
-                    if (!floorTrace.DidHit() || floorTrace.Normal.Z < 0.5f)
+                    if (!randomNavSpawnAreaHistorySet.Contains(area.Id))
                     {
-                        continue;
+                        areasOutsideHistory.Add(area);
+                    }
+                }
+
+                if (areasOutsideHistory.Count == 0)
+                {
+                    var result = TryGetRandomNavSpawnCandidate(
+                        randomNavSpawnAreas,
+                        RandomNavSpawnMaxAttempts,
+                        searchSequence,
+                        slot,
+                        pawn,
+                        minDistance);
+                    if (result != null)
+                    {
+                        return result;
+                    }
+                }
+                else
+                {
+                    var result = TryGetRandomNavSpawnCandidate(
+                        areasOutsideHistory,
+                        RandomNavSpawnFirstPassAttempts,
+                        searchSequence,
+                        slot,
+                        pawn,
+                        minDistance);
+                    if (result != null)
+                    {
+                        return result;
                     }
 
-                    var hitPoint = floorTrace.HitPoint;
-                    var position = new Vector(hitPoint.X, hitPoint.Y, hitPoint.Z + RandomNavSpawnFloorOffset);
-
-                    if (IsAlivePlayerNearby(slot, position, minDistance))
+                    result = TryGetRandomNavSpawnCandidate(
+                        randomNavSpawnAreas,
+                        RandomNavSpawnMaxAttempts - RandomNavSpawnFirstPassAttempts,
+                        searchSequence,
+                        slot,
+                        pawn,
+                        minDistance);
+                    if (result != null)
                     {
-                        continue;
+                        return result;
                     }
-
-                    var hullResult = CSTrace.TraceHullShape(
-                        position,
-                        new Vector(position.X, position.Y, position.Z + 0.1f),
-                        new Vector(-RandomNavSpawnHullHalfWidth, -RandomNavSpawnHullHalfWidth, 0),
-                        new Vector(RandomNavSpawnHullHalfWidth, RandomNavSpawnHullHalfWidth, RandomNavSpawnHullHeight),
-                        ignoreEntity: pawn,
-                        options: new CSTraceOptions
-                        {
-                            InteractsWith = Masks.PlayerSolidBrushOnly,
-                            InteractsExclude = Contents.Pickup
-                        });
-
-                    if (hullResult.DidHit() || !TryReserveRandomSpawn(position, minDistance))
-                    {
-                        continue;
-                    }
-
-                    return new SpawnInfo(
-                        position,
-                        new QAngle(0, (float)(random.NextDouble() * 360.0), 0));
                 }
             }
 
@@ -5433,7 +5481,247 @@ namespace GunGame
                 randomNavSpawnFallbackWarningLogged = true;
             }
 
-            return fallback;
+            return fallback == null
+                ? null
+                : new RandomNavSpawnResult(fallback, null, null, false, searchSequence);
+        }
+
+        private RandomNavSpawnResult? TryGetRandomNavSpawnCandidate(
+            IReadOnlyList<CCSNavArea> areas,
+            int maxAttempts,
+            long searchSequence,
+            int slot,
+            CCSPlayerPawn pawn,
+            double minDistance)
+        {
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
+            {
+                var area = areas[random.Next(areas.Count)];
+                var pool = GetOrCreateRandomNavSpawnPointPool(area);
+                var cachedPoint = GetNextRandomNavSpawnPoint(pool, searchSequence);
+                bool isFreshNavPoint = cachedPoint == null;
+                var navPoint = cachedPoint?.Position ?? GetRandomNavSpawnNavPoint(area);
+
+                if (!TryCreateSafeRandomNavSpawnInfo(slot, pawn, navPoint, minDistance, out var spawnInfo))
+                {
+                    continue;
+                }
+
+                return new RandomNavSpawnResult(spawnInfo!, area.Id, navPoint, isFreshNavPoint, searchSequence);
+            }
+
+            return null;
+        }
+
+        private RandomNavSpawnPointPool GetOrCreateRandomNavSpawnPointPool(CCSNavArea area)
+        {
+            if (randomNavSpawnPointPools.TryGetValue(area.Id, out var existingPool))
+            {
+                return existingPool;
+            }
+
+            var pool = new RandomNavSpawnPointPool();
+            randomNavSpawnPointPools.Add(area.Id, pool);
+
+            for (int sample = 0;
+                sample < RandomNavSpawnPointInitialSampleAttempts && pool.Points.Count < RandomNavSpawnMaxPointsPerArea;
+                sample++)
+            {
+                var navPoint = GetRandomNavSpawnNavPoint(area);
+                if (!area.ContainsPoint(navPoint, RandomNavSpawnPointContainsZTolerance)
+                    || !IsRandomNavSpawnPointSeparated(navPoint, pool))
+                {
+                    continue;
+                }
+
+                pool.Points.Add(new RandomNavSpawnPoint(navPoint));
+            }
+
+            return pool;
+        }
+
+        private RandomNavSpawnPoint? GetNextRandomNavSpawnPoint(RandomNavSpawnPointPool pool, long searchSequence)
+        {
+            if (pool.Points.Count == 0)
+            {
+                return null;
+            }
+
+            bool allPointsChecked = true;
+            bool anyPointCheckedThisSearch = false;
+            foreach (var point in pool.Points)
+            {
+                if (!point.CheckedThisCycle)
+                {
+                    allPointsChecked = false;
+                }
+
+                if (point.LastCheckedSearchSequence == searchSequence)
+                {
+                    anyPointCheckedThisSearch = true;
+                }
+            }
+
+            if (allPointsChecked && !anyPointCheckedThisSearch)
+            {
+                foreach (var point in pool.Points)
+                {
+                    point.CheckedThisCycle = false;
+                }
+            }
+
+            var uncheckedPoints = new List<RandomNavSpawnPoint>();
+            foreach (var point in pool.Points)
+            {
+                if (!point.CheckedThisCycle)
+                {
+                    uncheckedPoints.Add(point);
+                }
+            }
+
+            if (uncheckedPoints.Count == 0)
+            {
+                return null;
+            }
+
+            var selectedPoint = uncheckedPoints[random.Next(uncheckedPoints.Count)];
+            selectedPoint.CheckedThisCycle = true;
+            selectedPoint.LastCheckedSearchSequence = searchSequence;
+            return selectedPoint;
+        }
+
+        private Vector GetRandomNavSpawnNavPoint(CCSNavArea area)
+        {
+            var min = area.Min;
+            var max = area.Max;
+            float marginX = Math.Min(RandomNavSpawnAreaMargin, area.Width * 0.45f);
+            float marginY = Math.Min(RandomNavSpawnAreaMargin, area.Height * 0.45f);
+            float minX = min.X + marginX;
+            float maxX = max.X - marginX;
+            float minY = min.Y + marginY;
+            float maxY = max.Y - marginY;
+
+            float x = minX >= maxX ? area.Center.X : minX + (float)random.NextDouble() * (maxX - minX);
+            float y = minY >= maxY ? area.Center.Y : minY + (float)random.NextDouble() * (maxY - minY);
+            return area.GetClosestPoint(new Vector(x, y, area.Center.Z));
+        }
+
+        private bool IsRandomNavSpawnPointSeparated(Vector candidate, RandomNavSpawnPointPool pool)
+        {
+            float minimumDistanceSquared = RandomNavSpawnPointMinSeparation * RandomNavSpawnPointMinSeparation;
+            foreach (var point in pool.Points)
+            {
+                float dx = candidate.X - point.Position.X;
+                float dy = candidate.Y - point.Position.Y;
+                if ((dx * dx) + (dy * dy) < minimumDistanceSquared)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool TryCreateSafeRandomNavSpawnInfo(
+            int slot,
+            CCSPlayerPawn pawn,
+            Vector navPoint,
+            double minDistance,
+            out SpawnInfo? spawnInfo)
+        {
+            spawnInfo = null;
+            var floorStart = new Vector(navPoint.X, navPoint.Y, navPoint.Z + RandomNavSpawnFloorProbeUp);
+            var floorEnd = new Vector(navPoint.X, navPoint.Y, navPoint.Z - RandomNavSpawnFloorProbeDown);
+            var floorTrace = CSTrace.TraceEndShape(
+                floorStart,
+                floorEnd,
+                ignoreEntity: pawn,
+                options: new CSTraceOptions
+                {
+                    InteractsWith = Masks.PlayerSolidBrushOnly,
+                    InteractsExclude = Contents.Pickup
+                });
+
+            if (!floorTrace.DidHit() || floorTrace.Normal.Z < 0.5f)
+            {
+                return false;
+            }
+
+            var hitPoint = floorTrace.HitPoint;
+            var position = new Vector(hitPoint.X, hitPoint.Y, hitPoint.Z + RandomNavSpawnFloorOffset);
+
+            if (IsAlivePlayerNearby(slot, position, minDistance))
+            {
+                return false;
+            }
+
+            var hullResult = CSTrace.TraceHullShape(
+                position,
+                new Vector(position.X, position.Y, position.Z + 0.1f),
+                new Vector(-RandomNavSpawnHullHalfWidth, -RandomNavSpawnHullHalfWidth, 0),
+                new Vector(RandomNavSpawnHullHalfWidth, RandomNavSpawnHullHalfWidth, RandomNavSpawnHullHeight),
+                ignoreEntity: pawn,
+                options: new CSTraceOptions
+                {
+                    InteractsWith = Masks.PlayerSolidBrushOnly,
+                    InteractsExclude = Contents.Pickup
+                });
+
+            if (hullResult.DidHit() || !TryReserveRandomSpawn(position, minDistance))
+            {
+                return false;
+            }
+
+            spawnInfo = new SpawnInfo(
+                position,
+                new QAngle(0, (float)(random.NextDouble() * 360.0), 0));
+            return true;
+        }
+
+        private void RecordRandomNavSpawnUsage(RandomNavSpawnResult spawnResult)
+        {
+            if (spawnResult.NavAreaId is not uint navAreaId)
+            {
+                return;
+            }
+
+            if (randomNavSpawnAreaHistoryLimit > 0)
+            {
+                randomNavSpawnAreaHistory.Enqueue(navAreaId);
+                randomNavSpawnAreaHistoryCounts.TryGetValue(navAreaId, out int count);
+                randomNavSpawnAreaHistoryCounts[navAreaId] = count + 1;
+                randomNavSpawnAreaHistorySet.Add(navAreaId);
+
+                while (randomNavSpawnAreaHistory.Count > randomNavSpawnAreaHistoryLimit)
+                {
+                    uint removedAreaId = randomNavSpawnAreaHistory.Dequeue();
+                    int remainingCount = randomNavSpawnAreaHistoryCounts[removedAreaId] - 1;
+                    if (remainingCount == 0)
+                    {
+                        randomNavSpawnAreaHistoryCounts.Remove(removedAreaId);
+                        randomNavSpawnAreaHistorySet.Remove(removedAreaId);
+                    }
+                    else
+                    {
+                        randomNavSpawnAreaHistoryCounts[removedAreaId] = remainingCount;
+                    }
+                }
+            }
+
+            if (!spawnResult.IsFreshNavPoint
+                || spawnResult.NavPoint == null
+                || !randomNavSpawnPointPools.TryGetValue(navAreaId, out var pool)
+                || pool.Points.Count >= RandomNavSpawnMaxPointsPerArea
+                || !IsRandomNavSpawnPointSeparated(spawnResult.NavPoint, pool))
+            {
+                return;
+            }
+
+            pool.Points.Add(new RandomNavSpawnPoint(spawnResult.NavPoint)
+            {
+                CheckedThisCycle = true,
+                LastCheckedSearchSequence = spawnResult.SearchSequence
+            });
         }
 
         private bool IsAlivePlayerNearby(int slot, Vector position, double minDistance)
