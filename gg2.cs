@@ -2852,6 +2852,11 @@ namespace GunGame
             var player = playerManager.FindBySlot(slot, "IsPlayerOnKnifeLevel");
             return player?.LevelWeapon != null && player.LevelWeapon.LevelIndex == SpecialWeapon.KnifeLevelIndex;
         }
+        public bool IsPlayerOnGrenadeLevel(int slot)
+        {
+            var player = playerManager.FindBySlot(slot, "IsPlayerOnGrenadeLevel");
+            return player?.LevelWeapon != null && player.LevelWeapon.LevelIndex == SpecialWeapon.HegrenadeLevelIndex;
+        }
         public void GiveNextWeapon(int slot, bool levelupWithKnife = false, bool spawn = false)
         {
             var playerController = Utilities.GetPlayerFromSlot(slot);
